@@ -1,0 +1,16 @@
+{
+  "name": "dir3",
+  "version": "1.0.0",
+  "description": "درع — منصة فحص أمني للتطبيقات والبنية الشبكية (واجهة عربية)",
+  "main": "server.js",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "ALLOW_PRIVATE=1 node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}
