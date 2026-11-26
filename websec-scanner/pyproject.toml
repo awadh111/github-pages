@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "websec-scanner"
+dynamic = ["version"]
+description = "Web vulnerability scanner with Arabic remediation reports (Kali-style CLI)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+dependencies = []
+classifiers = [
+    "Environment :: Console",
+    "Topic :: Security",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+]
+
+[project.scripts]
+websec = "websec_scanner.cli:main"
+websec-scanner = "websec_scanner.cli:main"
+
+[tool.setuptools]
+packages = ["websec_scanner", "websec_scanner.checks"]
+
+[tool.setuptools.dynamic]
+version = { attr = "websec_scanner.__version__" }

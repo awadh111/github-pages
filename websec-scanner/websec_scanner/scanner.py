@@ -12,6 +12,7 @@ from .checks import ScanContext, all_checks
 from .crawler import Crawler
 from .http import HttpClient, RequestBudgetExceeded
 from .models import Finding, ScanResult
+from .term import _
 
 
 class ScanError(Exception):
@@ -43,7 +44,7 @@ def merge_findings(findings: Iterable[Finding]) -> List[Finding]:
 
 def scan(target: str, *, max_pages: int = 20, max_depth: int = 3, timeout: float = 10.0, delay: float = 0.1,
          max_requests: int = 400, active: bool = False, skip: Optional[Iterable[str]] = None,
-         log: Callable[[str], None] = lambda m: None, client: Optional[HttpClient] = None) -> ScanResult:
+         log: Callable[..., None] = lambda *a: None, client: Optional[HttpClient] = None) -> ScanResult:
     skip = set(skip or [])
     started = time.monotonic()
     explicit_scheme = target.strip().startswith(("http://", "https://"))
@@ -52,18 +53,18 @@ def scan(target: str, *, max_pages: int = 20, max_depth: int = 3, timeout: float
     result = ScanResult(target=url, started_at=dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                         active_mode=active)
 
-    log(f"[*] الاتصال بـ {url}")
+    log("info", _(f"الاتصال بـ {url}", f"Connecting to {url}"))
     base = client.get(url)
     if not base.ok and not explicit_scheme:
         url = "http://" + url.split("://", 1)[1]
-        log(f"[!] HTTPS غير متاح، تجربة {url}")
+        log("warn", _(f"HTTPS غير متاح، تجربة {url}", f"HTTPS unavailable, trying {url}"))
         base = client.get(url)
     if not base.ok:
-        raise ScanError(f"تعذّر الوصول إلى الموقع: {base.error}")
+        raise ScanError(_(f"تعذّر الوصول إلى الموقع: {base.error}", f"Target unreachable: {base.error}"))
     if base.history:
-        log(f"[*] تم التحويل إلى {base.url}")
+        log("info", _(f"تم التحويل إلى {base.url}", f"Redirected to {base.url}"))
 
-    log("[*] الزحف على صفحات الموقع…")
+    log("info", _("الزحف على صفحات الموقع…", "Crawling site…"))
     pages = Crawler(client, max_pages=max_pages, max_depth=max_depth, log=log).crawl(base.url, first=base)
     result.pages_scanned = [p.url for p in pages]
 
@@ -72,18 +73,18 @@ def scan(target: str, *, max_pages: int = 20, max_depth: int = 3, timeout: float
     for module in all_checks():
         if module.NAME in skip or (module.NAME == "active" and not active):
             continue
-        log(f"[*] فحص: {module.TITLE}")
+        log("info", _(f"فحص: {module.TITLE}", f"Module: {module.NAME}"))
         result.checks_run.append(module.TITLE)
         try:
             new = module.run(ctx)
             findings.extend(new)
             for f in new:
-                log(f"    [{f.severity_ar}] {f.title}")
+                log("finding", f)
         except RequestBudgetExceeded as e:
             ctx.notes.append(f"{module.TITLE}: {e}")
         except Exception as e:  # noqa: BLE001 - one broken check must not kill the scan
             ctx.notes.append(f"خطأ أثناء فحص «{module.TITLE}»: {type(e).__name__}: {e}")
-            log(traceback.format_exc())
+            log("verbose", traceback.format_exc())
 
     if client.tls_errors and "tls" in skip:
         ctx.notes.append("أخطاء TLS: " + "; ".join(f"{h}: {m}" for h, m in client.tls_errors.items()))

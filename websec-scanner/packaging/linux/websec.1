@@ -1,0 +1,71 @@
+.TH WEBSEC 1 "2026" "WebSec Scanner 1.0.0" "User Commands"
+.SH NAME
+websec \- web vulnerability scanner with Arabic remediation reports
+.SH SYNOPSIS
+.B websec
+[\fB\-u\fR \fIURL\fR | \fB\-l\fR \fIFILE\fR] [\fIoptions\fR]
+.br
+.B websec
+(interactive console)
+.SH DESCRIPTION
+.B websec
+crawls a website and checks TLS, security headers, cookies, CORS, HTTP methods,
+exposed sensitive files (.git, .env, backups), page content and outdated JavaScript
+libraries, with optional light XSS/SQLi probes. It writes HTML, Markdown and JSON
+reports containing a prioritized remediation plan and ready-to-use configuration
+snippets. Only scan targets you own or are authorized to test.
+.SH OPTIONS
+.TP
+\fB\-u\fR, \fB\-\-url\fR \fIURL\fR
+Target URL.
+.TP
+\fB\-l\fR, \fB\-\-list\fR \fIFILE\fR
+File with one target per line.
+.TP
+\fB\-y\fR, \fB\-\-authorized\fR
+Confirm authorization (required for non-interactive runs).
+.TP
+\fB\-a\fR, \fB\-\-active\fR
+Enable light reflected-XSS and SQL-error probes on existing GET parameters.
+.TP
+\fB\-p\fR, \fB\-\-max\-pages\fR \fIN\fR
+Maximum pages to crawl (default 20).
+.TP
+\fB\-d\fR, \fB\-\-max\-depth\fR \fIN\fR
+Maximum crawl depth (default 3).
+.TP
+\fB\-r\fR, \fB\-\-max\-requests\fR \fIN\fR
+Maximum HTTP requests (default 400).
+.TP
+\fB\-\-delay\fR \fISEC\fR
+Delay between requests (default 0.1).
+.TP
+\fB\-t\fR, \fB\-\-timeout\fR \fISEC\fR
+Request timeout (default 10).
+.TP
+\fB\-s\fR, \fB\-\-skip\fR \fILIST\fR
+Comma separated checks to skip (see \fB\-\-list\-checks\fR).
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fIDIR\fR
+Reports directory (default reports).
+.TP
+\fB\-f\fR, \fB\-\-format\fR \fIFMT\fR
+Report formats: html,md,json.
+.TP
+\fB\-\-open\fR
+Open the HTML report when done.
+.TP
+\fB\-\-fail\-on\fR \fISEVERITY\fR
+Exit with code 2 when a finding of this severity or higher exists.
+.TP
+\fB\-v\fR, \fB\-q\fR, \fB\-\-no\-color\fR, \fB\-\-lang\fR \fIauto|ar|en\fR
+Output control.
+.SH INTERACTIVE CONSOLE
+Run \fBwebsec\fR without a target. Commands: \fBset target\fR \fIURL\fR, \fBshow options\fR,
+\fBshow checks\fR, \fBrun\fR, \fBshow findings\fR, \fBinfo\fR \fIN\fR, \fBopen\fR, \fBexit\fR.
+.SH EXIT STATUS
+0 success, 1 error, 2 findings at or above \fB\-\-fail\-on\fR, 130 interrupted.
+.SH EXAMPLES
+websec \-u https://example.com \-y \-\-open
+.br
+websec \-l targets.txt \-y \-a \-f html,json

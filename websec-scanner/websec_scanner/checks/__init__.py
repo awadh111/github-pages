@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, List
 
 from ..crawler import Page
 from ..http import HttpClient, Response
-from ..models import Finding
 
 
 @dataclass
@@ -18,7 +17,7 @@ class ScanContext:
     base: Response
     pages: List[Page] = field(default_factory=list)
     active: bool = False
-    log: Callable[[str], None] = lambda m: None
+    log: Callable[..., None] = lambda *a: None
     notes: List[str] = field(default_factory=list)
 
     @property

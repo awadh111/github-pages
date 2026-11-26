@@ -1,4 +1,9 @@
-"""واجهة سطر الأوامر."""
+"""واجهة سطر الأوامر بأسلوب أدوات Kali Linux.
+
+  websec -u https://example.com -y          فحص مباشر
+  websec -l targets.txt -y -o reports       فحص قائمة أهداف
+  websec                                    الوحدة التفاعلية (مثل msfconsole)
+"""
 
 from __future__ import annotations
 
@@ -7,138 +12,268 @@ import datetime as dt
 import os
 import sys
 import urllib.parse
+import webbrowser
+from dataclasses import dataclass, field
+from typing import List, Optional
 
-from . import __version__
-from .models import SEVERITIES, SEVERITY_AR, severity_rank
+from . import __version__, term
+from .kb import TITLE_EN
+from .models import SEVERITIES, ScanResult, severity_rank
 from .report import WRITERS, executive_summary
 from .scanner import ScanError, normalize_target, scan
+from .term import _
 
-CHECK_NAMES = ["tls", "headers", "cookies", "cors", "methods", "exposure", "content"]
+CHECKS = {
+    "tls": ("التشفير وشهادة TLS", "HTTPS redirect, certificate validity/expiry, TLS 1.0/1.1"),
+    "headers": ("ترويسات الأمان", "HSTS, CSP, X-Frame-Options, nosniff, Referrer/Permissions-Policy, version leaks"),
+    "cookies": ("ملفات تعريف الارتباط", "Secure / HttpOnly / SameSite flags"),
+    "cors": ("CORS", "Origin reflection, credentials, null origin"),
+    "methods": ("طرق HTTP", "OPTIONS Allow header, TRACE echo"),
+    "exposure": ("الملفات الحساسة", ".git .env .svn backups SQL dumps phpinfo server-status admin panels"),
+    "content": ("محتوى الصفحات", "mixed content, forms/CSRF, outdated JS libs, SRI, error leaks, comments, dir listing"),
+    "active": ("فحوص نشطة (--active)", "light reflected-XSS and SQL-error probes on existing GET params"),
+}
 
-COLORS = {"critical": "\033[1;97;41m", "high": "\033[1;91m", "medium": "\033[1;93m", "low": "\033[1;94m",
-          "info": "\033[90m", "reset": "\033[0m", "bold": "\033[1m", "green": "\033[1;92m"}
 
-BANNER = r"""
- __        __   _     ____                ____
- \ \      / /__| |__ / ___|  ___  ___    / ___|  ___ __ _ _ __  _ __   ___ _ __
-  \ \ /\ / / _ \ '_ \\___ \ / _ \/ __|   \___ \ / __/ _` | '_ \| '_ \ / _ \ '__|
-   \ V  V /  __/ |_) |___) |  __/ (__     ___) | (_| (_| | | | | | | |  __/ |
-    \_/\_/ \___|_.__/|____/ \___|\___|   |____/ \___\__,_|_| |_|_| |_|\___|_|
-"""
+@dataclass
+class Options:
+    target: str = ""
+    output: str = "reports"
+    formats: List[str] = field(default_factory=lambda: ["html", "md", "json"])
+    max_pages: int = 20
+    max_depth: int = 3
+    max_requests: int = 400
+    delay: float = 0.1
+    timeout: float = 10.0
+    active: bool = False
+    skip: List[str] = field(default_factory=list)
+    verbose: bool = False
+    quiet: bool = False
+    open_report: bool = False
 
-AUTH_TEXT = (
-    "⚠️  تنبيه قانوني: فحص المواقع دون إذن مالكها قد يكون مخالفاً للقانون.\n"
-    "    استخدم هذه الأداة فقط على مواقع تملكها أو لديك تصريح مكتوب بفحصها."
-)
+
+def title_of(f) -> str:
+    return TITLE_EN.get(f.id, f.title) if term.lang() == "en" else f.title
+
+
+def make_logger(opts: Options):
+    def log(kind, payload=None):
+        if opts.quiet:
+            return
+        if kind == "finding":
+            print(f"    {term.sev_label(payload.severity)} {title_of(payload)}", file=sys.stderr, flush=True)
+        elif kind == "info":
+            term.info(payload)
+        elif kind == "warn":
+            term.warn(payload)
+        elif kind == "page":
+            if opts.verbose:
+                term.verbose(_("صفحة: ", "page: ") + payload)
+        elif opts.verbose:
+            term.verbose(str(payload))
+    return log
+
+
+def write_reports(result: ScanResult, opts: Options) -> List[str]:
+    os.makedirs(opts.output, exist_ok=True)
+    host = (urllib.parse.urlsplit(result.target).hostname or "site").replace(":", "_")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    paths = []
+    for fmt in opts.formats:
+        fn, ext = WRITERS[fmt]
+        path = os.path.abspath(os.path.join(opts.output, f"websec-{host}-{stamp}.{ext}"))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn(result))
+        paths.append(path)
+    return paths
+
+
+def print_summary(result: ScanResult) -> None:
+    cnt = result.counts()
+    grade_color = {"A": "green", "B": "green", "C": "yellow", "D": "red", "F": "red"}[result.grade()]
+    print(file=sys.stderr)
+    term.good(_("اكتمل الفحص", "Scan complete") +
+              f" — {len(result.pages_scanned)} " + _("صفحة", "pages") + f", {result.requests_made} " +
+              _("طلب", "requests") + f", {result.duration_s:.1f}s")
+    print(f"    {_('الدرجة', 'Score')}: {term.c(str(result.score()) + '/100', 'bold')}   "
+          f"{_('التقدير', 'Grade')}: {term.c(result.grade(), grade_color)}", file=sys.stderr)
+    print("    " + "  ".join(f"{term.sev_label(s)} {cnt[s]}" for s in SEVERITIES), file=sys.stderr)
+    if term.lang() == "ar":
+        print("\n" + executive_summary(result), file=sys.stderr)
+    for n in result.notes:
+        term.warn(n)
+
+
+def run_scan(opts: Options) -> Optional[ScanResult]:
+    log = make_logger(opts)
+    try:
+        result = scan(opts.target, max_pages=opts.max_pages, max_depth=opts.max_depth, timeout=opts.timeout,
+                      delay=opts.delay, max_requests=opts.max_requests, active=opts.active, skip=opts.skip, log=log)
+    except ScanError as e:
+        term.bad(str(e))
+        return None
+    if not opts.quiet:
+        print_summary(result)
+    for path in write_reports(result, opts):
+        term.good(_("التقرير: ", "Report: ") + path)
+        if opts.open_report and path.endswith(".html"):
+            webbrowser.open("file://" + path)
+    return result
+
+
+def validate(opts: Options) -> Optional[str]:
+    bad_fmt = [f for f in opts.formats if f not in WRITERS]
+    if bad_fmt or not opts.formats:
+        return _("صيغة غير مدعومة: ", "Unsupported format: ") + (", ".join(bad_fmt) or "-") + " (html, md, json)"
+    unknown = [s for s in opts.skip if s not in CHECKS]
+    if unknown:
+        return _("فحوص غير معروفة: ", "Unknown checks: ") + ", ".join(unknown)
+    return None
+
+
+AUTH_WARNING = ("فحص المواقع دون إذن مالكها قد يكون مخالفاً للقانون. استخدم الأداة فقط على مواقع تملكها أو لديك تصريح بفحصها.",
+                "Scanning sites without the owner's permission may be illegal. Only scan sites you own or are authorized to test.")
+
+
+def ask_authorization(target: str) -> bool:
+    host = urllib.parse.urlsplit(target).hostname
+    if not sys.stdin.isatty():
+        term.bad(_("يجب تمرير الخيار -y / --authorized لتأكيد امتلاك تصريح الفحص.",
+                   "Pass -y / --authorized to confirm you are authorized to scan this target."))
+        return False
+    try:
+        ans = input(term.c("[?] ", "magenta") + _(f"هل تملك {host} أو لديك تصريح بفحصه؟ [y/N]: ",
+                                                   f"Do you own {host} or have permission to test it? [y/N]: "))
+    except EOFError:
+        return False
+    return ans.strip().lower() in ("y", "yes", "نعم", "ن")
+
+
+def read_targets(path: str) -> List[str]:
+    with open(path, encoding="utf-8") as fh:
+        return [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="websec-scanner",
-        description="فحص أمني لموقع ويب وكشف الثغرات الشائعة وإعداد تقرير إصلاح باللغة العربية.",
+        prog="websec",
+        usage="websec [-h] [-u URL | -l FILE] [options]",
+        description="WebSec Scanner — web vulnerability scanner with Arabic remediation reports.\n"
+                    "أداة فحص ثغرات المواقع وإعداد تقارير الإصلاح.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="أمثلة:\n"
-               "  python -m websec_scanner https://example.com --authorized\n"
-               "  python -m websec_scanner example.com --authorized --active --format html,json -o reports\n"
-               "  python -m websec_scanner https://staging.example.com --authorized --fail-on high   # للاستخدام في CI",
+        epilog="examples:\n"
+               "  websec -u https://example.com -y\n"
+               "  websec -u example.com -y -a -o reports --open\n"
+               "  websec -l targets.txt -y -f html,json -q\n"
+               "  websec -u https://staging.example.com -y --fail-on high      # CI/CD\n"
+               "  websec                                                        # interactive console",
     )
-    p.add_argument("target", help="عنوان الموقع المراد فحصه (مثال: https://example.com)")
-    p.add_argument("--authorized", "--i-have-permission", dest="authorized", action="store_true",
-                   help="أؤكد أنني أملك الموقع أو لديّ تصريح بفحصه (مطلوب للتشغيل غير التفاعلي)")
-    p.add_argument("-o", "--output", default="reports", help="مجلد حفظ التقارير (الافتراضي: reports)")
-    p.add_argument("-f", "--format", default="html,md,json", help="صيغ التقرير: html,md,json (الافتراضي: الكل)")
-    p.add_argument("--max-pages", type=int, default=20, help="أقصى عدد صفحات للزحف (الافتراضي: 20)")
-    p.add_argument("--max-depth", type=int, default=3, help="أقصى عمق للزحف (الافتراضي: 3)")
-    p.add_argument("--max-requests", type=int, default=400, help="أقصى عدد طلبات HTTP (الافتراضي: 400)")
-    p.add_argument("--delay", type=float, default=0.1, help="التأخير بين الطلبات بالثواني (الافتراضي: 0.1)")
-    p.add_argument("--timeout", type=float, default=10.0, help="مهلة كل طلب بالثواني (الافتراضي: 10)")
-    p.add_argument("--active", action="store_true",
-                   help="تفعيل فحوص الحقن الخفيفة (XSS/SQLi) على معاملات GET الموجودة — تُرسل حمولات غير ضارة")
-    p.add_argument("--skip", default="", help=f"تخطي فحوص محددة مفصولة بفواصل: {','.join(CHECK_NAMES)}")
-    p.add_argument("--fail-on", choices=SEVERITIES, help="إنهاء البرنامج برمز 2 إذا وُجدت ثغرة بهذه الخطورة أو أعلى (مفيد في CI)")
-    p.add_argument("-q", "--quiet", action="store_true", help="إخفاء تفاصيل التقدّم")
-    p.add_argument("--no-color", action="store_true", help="تعطيل الألوان")
-    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    tg = p.add_argument_group("target")
+    tg.add_argument("target", nargs="?", help=argparse.SUPPRESS)
+    tg.add_argument("-u", "--url", help="target URL (e.g. https://example.com)")
+    tg.add_argument("-l", "--list", metavar="FILE", help="file with one target per line")
+    tg.add_argument("-y", "--authorized", "--i-have-permission", dest="authorized", action="store_true",
+                    help="confirm you own / are authorized to test the target(s)")
+
+    sc = p.add_argument_group("scan")
+    sc.add_argument("-a", "--active", action="store_true", help="enable light XSS / SQLi probes on GET parameters")
+    sc.add_argument("-p", "--max-pages", type=int, default=20, metavar="N", help="max pages to crawl (default 20)")
+    sc.add_argument("-d", "--max-depth", type=int, default=3, metavar="N", help="max crawl depth (default 3)")
+    sc.add_argument("-r", "--max-requests", type=int, default=400, metavar="N", help="max HTTP requests (default 400)")
+    sc.add_argument("--delay", type=float, default=0.1, metavar="SEC", help="delay between requests (default 0.1)")
+    sc.add_argument("-t", "--timeout", type=float, default=10.0, metavar="SEC", help="request timeout (default 10)")
+    sc.add_argument("-s", "--skip", default="", metavar="LIST", help="skip checks, comma separated (see --list-checks)")
+    sc.add_argument("--list-checks", action="store_true", help="list available check modules and exit")
+
+    out = p.add_argument_group("output")
+    out.add_argument("-o", "--output", default="reports", metavar="DIR", help="reports directory (default reports)")
+    out.add_argument("-f", "--format", default="html,md,json", metavar="FMT", help="html,md,json (default all)")
+    out.add_argument("--open", action="store_true", help="open the HTML report in the browser when done")
+    out.add_argument("--fail-on", choices=SEVERITIES, help="exit with code 2 if a finding of this severity or higher exists")
+    out.add_argument("-v", "--verbose", action="store_true", help="verbose output")
+    out.add_argument("-q", "--quiet", action="store_true", help="minimal output")
+    out.add_argument("--no-color", action="store_true", help="disable colors")
+    out.add_argument("--no-banner", action="store_true", help="do not print the banner")
+    out.add_argument("--lang", choices=["auto", "ar", "en"], default="auto",
+                     help="console language (default: en on Windows, ar elsewhere). Reports are always Arabic")
+    p.add_argument("-i", "--interactive", action="store_true", help="start the interactive console")
+    p.add_argument("-V", "--version", action="version", version=f"WebSec Scanner {__version__}")
     return p
-
-
-def confirm_authorization(args, target: str) -> bool:
-    print(AUTH_TEXT, file=sys.stderr)
-    if args.authorized:
-        return True
-    if not sys.stdin.isatty():
-        print("\n✖ يجب تمرير الخيار --authorized للتأكيد على امتلاك تصريح الفحص.", file=sys.stderr)
-        return False
-    host = urllib.parse.urlsplit(target).hostname
-    ans = input(f"\nهل تملك الموقع {host} أو لديك تصريح بفحصه؟ اكتب «نعم» أو yes للمتابعة: ").strip().lower()
-    return ans in ("نعم", "yes", "y")
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    color = sys.stdout.isatty() and not args.no_color and os.environ.get("NO_COLOR") is None
-    C = (lambda k: COLORS[k]) if color else (lambda k: "")
+    term.set_lang(args.lang)
+    term.setup_console(color=not args.no_color)
 
+    if args.list_checks:
+        for name, (ar, en) in CHECKS.items():
+            print(f"  {term.c(name.ljust(9), 'cyan')} {_(ar, en)}")
+        return 0
+
+    targets: List[str] = []
+    if args.list:
+        try:
+            targets = read_targets(args.list)
+        except OSError as e:
+            term.bad(str(e))
+            return 1
+    for t in (args.url, args.target):
+        if t:
+            targets.append(t)
+
+    opts = Options(output=args.output, formats=[f.strip().lower() for f in args.format.split(",") if f.strip()],
+                   max_pages=args.max_pages, max_depth=args.max_depth, max_requests=args.max_requests,
+                   delay=args.delay, timeout=args.timeout, active=args.active,
+                   skip=[s.strip() for s in args.skip.split(",") if s.strip()],
+                   verbose=args.verbose, quiet=args.quiet, open_report=args.open)
+    err = validate(opts)
+    if err:
+        term.bad(err)
+        return 1
+
+    if args.interactive or not targets:
+        if not sys.stdin.isatty() and not args.interactive:
+            build_parser().print_usage(sys.stderr)
+            term.bad(_("حدد هدفاً عبر -u أو -l", "Specify a target with -u or -l"))
+            return 1
+        from .console import Console
+        return Console(opts).start()
+
+    if not args.quiet and not args.no_banner:
+        term.banner(__version__)
+    term.warn(_(*AUTH_WARNING))
+    for i, t in enumerate(targets):
+        try:
+            targets[i] = normalize_target(t)
+        except ScanError as e:
+            term.bad(str(e))
+            return 1
+    if not args.authorized and not all(ask_authorization(t) for t in targets):
+        term.bad(_("أُلغي الفحص: لم يتم تأكيد التصريح.", "Aborted: authorization not confirmed."))
+        return 1
+
+    worst = len(SEVERITIES)
     try:
-        target = normalize_target(args.target)
-    except ScanError as e:
-        print(f"✖ {e}", file=sys.stderr)
-        return 1
-
-    formats = [f.strip().lower() for f in args.format.split(",") if f.strip()]
-    bad = [f for f in formats if f not in WRITERS]
-    if bad or not formats:
-        print(f"✖ صيغة غير مدعومة: {', '.join(bad) or '—'} (المتاح: html, md, json)", file=sys.stderr)
-        return 1
-    skip = [s.strip() for s in args.skip.split(",") if s.strip()]
-    unknown = [s for s in skip if s not in CHECK_NAMES + ["active"]]
-    if unknown:
-        print(f"✖ فحوص غير معروفة: {', '.join(unknown)}", file=sys.stderr)
-        return 1
-
-    if not args.quiet:
-        print(BANNER, file=sys.stderr)
-        print(f"  WebSec Scanner {__version__}\n", file=sys.stderr)
-    if not confirm_authorization(args, target):
-        return 1
-
-    log = (lambda m: None) if args.quiet else (lambda m: print(m, file=sys.stderr))
-    try:
-        result = scan(args.target, max_pages=args.max_pages, max_depth=args.max_depth, timeout=args.timeout,
-                      delay=args.delay, max_requests=args.max_requests, active=args.active, skip=skip, log=log)
-    except ScanError as e:
-        print(f"✖ {e}", file=sys.stderr)
-        return 1
+        for t in targets:
+            if len(targets) > 1:
+                print(file=sys.stderr)
+                term.info(term.c(f"=== {t} ===", "bold"))
+            opts.target = t
+            result = run_scan(opts)
+            if result is None:
+                if len(targets) == 1:
+                    return 1
+                continue
+            for f in result.findings:
+                worst = min(worst, severity_rank(f.severity))
     except KeyboardInterrupt:
-        print("\n✖ أُلغي الفحص.", file=sys.stderr)
+        print(file=sys.stderr)
+        term.bad(_("أُلغي الفحص بواسطة المستخدم.", "Interrupted by user."))
         return 130
 
-    # ملخص في الطرفية
-    c = result.counts()
-    print()
-    print(f"{C('bold')}النتيجة: {result.score()}/100 — التقدير {result.grade()}{C('reset')}")
-    print("  " + "  ".join(f"{C(s)}{SEVERITY_AR[s]}: {c[s]}{C('reset')}" for s in SEVERITIES))
-    print()
-    for f in result.sorted_findings():
-        print(f"  {C(f.severity)}[{f.severity_ar}]{C('reset')} {f.title}")
-    print()
-    print(executive_summary(result))
-
-    os.makedirs(args.output, exist_ok=True)
-    host = (urllib.parse.urlsplit(result.target).hostname or "site").replace(":", "_")
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    print()
-    for fmt in formats:
-        fn, ext = WRITERS[fmt]
-        path = os.path.join(args.output, f"websec-{host}-{stamp}.{ext}")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(fn(result))
-        print(f"{C('green')}✔{C('reset')} التقرير: {path}")
-
-    if args.fail_on:
-        threshold = severity_rank(args.fail_on)
-        if any(severity_rank(f.severity) <= threshold for f in result.findings):
-            return 2
+    if args.fail_on and worst <= severity_rank(args.fail_on):
+        return 2
     return 0
 
 

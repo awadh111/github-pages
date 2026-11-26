@@ -141,7 +141,7 @@ def same_site(url: str, origin_host: str) -> bool:
 
 class Crawler:
     def __init__(self, client: HttpClient, max_pages: int = 20, max_depth: int = 3,
-                 log: Callable[[str], None] = lambda m: None):
+                 log: Callable[..., None] = lambda *a: None):
         self.client = client
         self.max_pages = max_pages
         self.max_depth = max_depth
@@ -165,7 +165,7 @@ class Crawler:
                 continue
             parsed = parse_html(resp.text, final)
             pages.append(Page(url=final, response=resp, parsed=parsed))
-            self.log(f"  • صفحة: {final} [{resp.status}]")
+            self.log("page", f"{final} [{resp.status}]")
             if depth >= self.max_depth:
                 continue
             for link in parsed.links:

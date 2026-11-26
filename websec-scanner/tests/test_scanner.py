@@ -235,6 +235,33 @@ class UnitTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_cli_kali_style_flags(self):
+        srv, url = _serve(VulnHandler)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                targets = os.path.join(d, "targets.txt")
+                with open(targets, "w") as fh:
+                    fh.write("# comment\n" + url + "\n")
+                code = main(["-l", targets, "-y", "-q", "--lang", "en", "--no-color", "--delay", "0",
+                             "-s", "tls,exposure", "-p", "3", "-f", "json", "-o", d])
+                self.assertEqual(code, 0)
+                reports = [f for f in os.listdir(d) if f.endswith(".json")]
+                self.assertEqual(len(reports), 1)
+                code = main(["-u", url, "-y", "-q", "--delay", "0", "-s", "tls", "-f", "json", "-o", d, "--fail-on", "critical"])
+                self.assertEqual(code, 2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_cli_rejects_bad_options(self):
+        self.assertEqual(main(["-u", "https://x.test", "-y", "-q", "-s", "nope"]), 1)
+        self.assertEqual(main(["-u", "https://x.test", "-y", "-q", "-f", "pdf"]), 1)
+        self.assertEqual(main(["--list-checks"]), 0)
+
+    def test_english_titles_cover_kb(self):
+        from websec_scanner.kb import KB, TITLE_EN
+        self.assertEqual(set(KB), set(TITLE_EN))
+
     def test_html_escaping(self):
         from websec_scanner.kb import make
         from websec_scanner.models import ScanResult

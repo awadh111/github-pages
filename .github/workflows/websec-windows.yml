@@ -1,0 +1,97 @@
+name: WebSec Scanner - build Windows installer
+
+on:
+  push:
+    paths:
+      - "websec-scanner/**"
+      - ".github/workflows/websec-windows.yml"
+    tags:
+      - "websec-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: websec-scanner
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Read version
+        run: |
+          $v = python -c "import websec_scanner; print(websec_scanner.__version__)"
+          "WEBSEC_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build websec.exe (PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller==6.11.1
+          pyinstaller --noconfirm --onefile --console --name websec --paths . packaging/windows/websec_entry.py
+
+      - name: Smoke test websec.exe
+        run: |
+          .\dist\websec.exe --version
+          .\dist\websec.exe --list-checks --lang en
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build setup.exe (Inno Setup)
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows\websec.iss
+
+      - name: Test setup.exe (silent install)
+        run: |
+          $setup = Get-ChildItem dist\websec-scanner-setup-*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\WebSec Scanner\websec.exe" -ErrorAction SilentlyContinue
+          if (-not $exe) { $exe = Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs" -Filter websec.exe | Select-Object -First 1 }
+          if (-not $exe) { Write-Error "websec.exe not installed"; exit 1 }
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test install.ps1 (Python-based installer)
+        run: |
+          .\packaging\windows\install.ps1 -Quiet
+          & "$env:LOCALAPPDATA\WebSecScanner\bin\websec.cmd" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$env:LOCALAPPDATA\WebSecScanner\bin\websec.cmd" --list-checks --lang en
+          .\packaging\windows\uninstall.ps1 -Quiet
+          if (Test-Path "$env:LOCALAPPDATA\WebSecScanner") { Write-Error "uninstall failed"; exit 1 }
+
+      - name: Build portable and script-installer zips
+        run: |
+          New-Item -ItemType Directory -Force staging\portable, staging\installer | Out-Null
+          Copy-Item dist\websec.exe, README.md staging\portable\
+          Compress-Archive -Path staging\portable\* -DestinationPath "dist\websec-scanner-$env:WEBSEC_VERSION-windows-portable.zip" -Force
+          Copy-Item websec_scanner staging\installer\ -Recurse
+          Get-ChildItem staging\installer -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+          Copy-Item README.md, packaging\windows\install.bat, packaging\windows\install.ps1, packaging\windows\uninstall.bat, packaging\windows\uninstall.ps1 staging\installer\
+          Compress-Archive -Path staging\installer\* -DestinationPath "dist\websec-scanner-$env:WEBSEC_VERSION-windows-python.zip" -Force
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: websec-scanner-windows-${{ env.WEBSEC_VERSION }}
+          path: |
+            websec-scanner/dist/*.exe
+            websec-scanner/dist/*.zip
+
+      - name: Publish GitHub release (on websec-v* tags)
+        if: startsWith(github.ref, 'refs/tags/websec-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            websec-scanner/dist/websec-scanner-setup-*.exe
+            websec-scanner/dist/*.zip
