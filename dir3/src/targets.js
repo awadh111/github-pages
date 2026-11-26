@@ -7,7 +7,7 @@ const dns = require('node:dns').promises;
 const HOST_RE = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*$/i;
 
 function allowPrivate() {
-  return /^(1|true|yes)$/i.test(process.env.ALLOW_PRIVATE || '');
+  return process.argv.includes('--allow-private') || /^(1|true|yes)$/i.test(process.env.ALLOW_PRIVATE || '');
 }
 
 /** يحوّل مدخل المستخدم إلى { host, port, scheme } */

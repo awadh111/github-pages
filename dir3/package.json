@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "dev": "ALLOW_PRIVATE=1 node server.js",
+    "dev": "node server.js --allow-private",
     "test": "node --test test/*.test.js"
   }
 }
