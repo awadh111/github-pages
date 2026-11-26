@@ -1,0 +1,772 @@
+{
+  "target": "http://demo-shop.local/",
+  "started_at": "2026-11-26T10:33:41+00:00",
+  "finished_at": "2026-11-26T10:33:42+00:00",
+  "duration_s": 0.06,
+  "score": 0,
+  "grade": "F",
+  "counts": {
+    "critical": 2,
+    "high": 4,
+    "medium": 6,
+    "low": 8,
+    "info": 5
+  },
+  "active_mode": true,
+  "requests_made": 51,
+  "pages_scanned": [
+    "http://demo-shop.local/",
+    "http://demo-shop.local/search?q=shoes",
+    "http://demo-shop.local/product?id=5",
+    "http://demo-shop.local/login"
+  ],
+  "checks_run": [
+    "ترويسات الأمان",
+    "ملفات تعريف الارتباط",
+    "مشاركة الموارد عبر النطاقات (CORS)",
+    "طرق HTTP",
+    "الملفات والمسارات الحساسة",
+    "محتوى الصفحات والمكونات",
+    "فحوص الحقن النشطة الخفيفة"
+  ],
+  "notes": [],
+  "findings": [
+    {
+      "id": "exposed-env",
+      "title": "ملف متغيرات البيئة .env مكشوف",
+      "severity": "critical",
+      "category": "ملفات حساسة مكشوفة",
+      "description": "ملف .env يحتوي عادةً على كلمات مرور قاعدة البيانات ومفاتيح API وأسرار التطبيق، وهو متاح للتنزيل.",
+      "remediation": [
+        "احجب الوصول إلى الملف فوراً من إعدادات الخادم.",
+        "انقل الملف خارج المجلد العام (document root).",
+        "غيّر جميع الأسرار الموجودة في الملف (كلمات مرور، مفاتيح، APP_KEY) لأنها تُعدّ مسرّبة."
+      ],
+      "snippets": {
+        "nginx": "location ~ /\\.env { deny all; return 404; }",
+        "apache (.htaccess)": "<Files \".env\">\n    Require all denied\n</Files>"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-538",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/.env"
+      ],
+      "evidence": [
+        "/.env → HTTP 200: APP_KEY=**** ⏎ DB_PASSWORD=**** ⏎ DB_HOST=**** ⏎ "
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "حرجة",
+      "sla": "فوراً (خلال 24 ساعة)"
+    },
+    {
+      "id": "exposed-git",
+      "title": "مستودع Git مكشوف للعامة (.git)",
+      "severity": "critical",
+      "category": "ملفات حساسة مكشوفة",
+      "description": "مجلد .git متاح عبر الويب، ويمكن لأي شخص تنزيل الشيفرة المصدرية كاملة بتاريخها، بما فيها كلمات المرور ومفاتيح API التي رُفعت يوماً ما.",
+      "remediation": [
+        "امنع الوصول إلى أي مسار يبدأ بنقطة (.git, .svn, .env ...) من إعدادات الخادم فوراً.",
+        "لا تنشر مجلد .git على خادم الإنتاج؛ استخدم عملية نشر تنسخ الملفات المبنية فقط.",
+        "اعتبر كل الأسرار الموجودة في المستودع مسرّبة: غيّر كلمات المرور ومفاتيح API.",
+        "راجع سجلات الخادم لمعرفة إن كان أحد قد نزّل المجلد."
+      ],
+      "snippets": {
+        "nginx": "location ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}",
+        "apache": "<DirectoryMatch \"/\\.(git|svn|hg)\">\n    Require all denied\n</DirectoryMatch>"
+      },
+      "references": [
+        "https://github.com/internetwache/GitTools",
+        "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-527",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/.git/HEAD"
+      ],
+      "evidence": [
+        "/.git/HEAD → HTTP 200: ref: refs/heads/main ⏎ "
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "حرجة",
+      "sla": "فوراً (خلال 24 ساعة)"
+    },
+    {
+      "id": "cors-reflect-credentials",
+      "title": "إعداد CORS خطير: يعكس أي Origin مع السماح بالاعتمادات",
+      "severity": "high",
+      "category": "التحكم في الوصول",
+      "description": "الخادم يعيد قيمة Origin المرسلة كما هي في Access-Control-Allow-Origin مع Access-Control-Allow-Credentials: true، فيستطيع أي موقع خبيث قراءة بيانات المستخدم المسجّل دخوله.",
+      "remediation": [
+        "استخدم قائمة بيضاء ثابتة من النطاقات المسموح بها وقارن Origin بها مطابقةً تامة.",
+        "لا تعكس قيمة Origin تلقائياً، ولا تقبل null.",
+        "فعّل Allow-Credentials فقط للنطاقات الموثوقة التي تحتاجها."
+      ],
+      "snippets": {
+        "express (cors)": "const allowed = ['https://app.example.com'];\napp.use(cors({\n  origin: (origin, cb) => cb(null, allowed.includes(origin)),\n  credentials: true,\n}));",
+        "nginx": "map $http_origin $cors_ok {\n    default \"\";\n    \"https://app.example.com\" $http_origin;\n}\nadd_header Access-Control-Allow-Origin $cors_ok always;"
+      },
+      "references": [
+        "https://portswigger.net/web-security/cors",
+        "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#cross-origin-resource-sharing"
+      ],
+      "cwe": "CWE-942",
+      "owasp": "A01:2021 – Broken Access Control",
+      "effort": "متوسط",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "Origin: https://websec-scanner-probe.invalid → Access-Control-Allow-Origin: https://websec-scanner-probe.invalid; Allow-Credentials: true"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "عالية",
+      "sla": "خلال 7 أيام"
+    },
+    {
+      "id": "insecure-form-action",
+      "title": "نموذج يرسل بيانات حساسة عبر اتصال غير مشفّر",
+      "severity": "high",
+      "category": "التشفير والنقل",
+      "description": "نموذج (غالباً يحتوي على كلمة مرور) يُرسل بياناته عبر HTTP، فيمكن اعتراض بيانات الدخول.",
+      "remediation": [
+        "اجعل صفحة النموذج وعنوان action يستخدمان HTTPS حصراً."
+      ],
+      "snippets": {},
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-319",
+      "owasp": "A02:2021 – Cryptographic Failures",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/login"
+      ],
+      "evidence": [
+        "form action=http://demo-shop.local/login (يحتوي حقل كلمة مرور)"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "عالية",
+      "sla": "خلال 7 أيام"
+    },
+    {
+      "id": "reflected-xss",
+      "title": "احتمال ثغرة XSS منعكسة (Reflected XSS)",
+      "severity": "high",
+      "category": "الحقن",
+      "description": "قيمة مُدخلة في معامل URL ظهرت في الصفحة دون ترميز للأحرف الخاصة (< > \")، ما قد يسمح بحقن سكربت يُنفَّذ في متصفح الضحية. تحتاج النتيجة إلى تحقق يدوي.",
+      "remediation": [
+        "رمّز كل مُخرَج حسب سياقه (HTML, attribute, JavaScript, URL) باستخدام دوال الترميز في إطار العمل.",
+        "استخدم محرك قوالب يرمّز تلقائياً (Twig, Blade, Jinja2, React) وتجنّب الإخراج الخام (|raw, {!! !!}, dangerouslySetInnerHTML).",
+        "تحقق من المدخلات بقوائم بيضاء، وفعّل CSP كطبقة دفاع إضافية."
+      ],
+      "snippets": {
+        "php": "echo htmlspecialchars($_GET['q'], ENT_QUOTES | ENT_HTML5, 'UTF-8');",
+        "javascript": "element.textContent = userInput;   // بدلاً من innerHTML"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-79",
+      "owasp": "A03:2021 – Injection",
+      "effort": "متوسط",
+      "affected": [
+        "http://demo-shop.local/search?q=shoes"
+      ],
+      "evidence": [
+        "المعامل «q»: القيمة 'shoes\"><b>wsx57505e9d</b>' ظهرت دون ترميز في الاستجابة"
+      ],
+      "confidence": "محتمل",
+      "severity_ar": "عالية",
+      "sla": "خلال 7 أيام"
+    },
+    {
+      "id": "sqli-error",
+      "title": "احتمال ثغرة حقن SQL (ظهور خطأ قاعدة بيانات)",
+      "severity": "high",
+      "category": "الحقن",
+      "description": "إضافة علامة اقتباس إلى معامل في الرابط أدّت إلى ظهور رسالة خطأ من قاعدة البيانات، ما يدل على أن المدخل يُدمج مباشرة في استعلام SQL. تحتاج النتيجة إلى تحقق يدوي.",
+      "remediation": [
+        "استخدم الاستعلامات المُعدّة مسبقاً (Prepared Statements / Parameterized Queries) في كل الاستعلامات.",
+        "لا تبنِ الاستعلامات بدمج النصوص، واستخدم ORM حيث أمكن.",
+        "امنح حساب قاعدة البيانات أقل الصلاحيات الممكنة، وعطّل عرض أخطاء قاعدة البيانات للمستخدم."
+      ],
+      "snippets": {
+        "php (PDO)": "$stmt = $pdo->prepare('SELECT * FROM products WHERE id = ?');\n$stmt->execute([$_GET['id']]);",
+        "python": "cursor.execute(\"SELECT * FROM products WHERE id = %s\", (product_id,))",
+        "node (pg)": "await client.query('SELECT * FROM products WHERE id = $1', [id]);"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-89",
+      "owasp": "A03:2021 – Injection",
+      "effort": "متوسط",
+      "affected": [
+        "http://demo-shop.local/product?id=5"
+      ],
+      "evidence": [
+        "المعامل «id» + ' ← You have an error in your SQL syntax"
+      ],
+      "confidence": "محتمل",
+      "severity_ar": "عالية",
+      "sla": "خلال 7 أيام"
+    },
+    {
+      "id": "dangerous-methods",
+      "title": "طرق HTTP خطرة مفعّلة (TRACE / PUT / DELETE)",
+      "severity": "medium",
+      "category": "إعدادات الخادم",
+      "description": "تفعيل TRACE قد يسمح بهجمات Cross-Site Tracing، وتفعيل PUT/DELETE على الخادم دون حاجة قد يسمح برفع أو حذف ملفات.",
+      "remediation": [
+        "اسمح فقط بالطرق التي يحتاجها التطبيق (GET, POST, HEAD عادةً) وعطّل TRACE."
+      ],
+      "snippets": {
+        "nginx": "if ($request_method !~ ^(GET|HEAD|POST)$) {\n    return 405;\n}",
+        "apache": "TraceEnable off"
+      },
+      "references": [
+        "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/06-Test_HTTP_Methods"
+      ],
+      "cwe": "CWE-650",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "Allow: GET, POST, OPTIONS, PUT, DELETE, TRACE"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "missing-clickjacking",
+      "title": "لا توجد حماية من هجمات Clickjacking",
+      "severity": "medium",
+      "category": "ترويسات الأمان",
+      "description": "لا توجد ترويسة X-Frame-Options ولا توجيه frame-ancestors في CSP، فيمكن تضمين الموقع داخل iframe في موقع خبيث وخداع المستخدم للنقر على أزرار مخفية.",
+      "remediation": [
+        "أضف X-Frame-Options: DENY (أو SAMEORIGIN إذا كنت تضمّن صفحاتك داخل موقعك).",
+        "يُفضَّل أيضاً إضافة frame-ancestors 'self' إلى CSP."
+      ],
+      "snippets": {
+        "nginx": "add_header X-Frame-Options \"SAMEORIGIN\" always;",
+        "apache": "Header always set X-Frame-Options \"SAMEORIGIN\"",
+        "express (helmet)": "app.use(helmet.frameguard({ action: 'sameorigin' }));"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Frame-Options",
+        "https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-1021",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "missing-csp",
+      "title": "سياسة أمان المحتوى (CSP) غير موجودة",
+      "severity": "medium",
+      "category": "ترويسات الأمان",
+      "description": "Content-Security-Policy هي خط الدفاع الأقوى ضد هجمات XSS وحقن المحتوى؛ غيابها يعني أن أي سكربت محقون سيُنفَّذ بلا قيود.",
+      "remediation": [
+        "ابدأ بسياسة في وضع المراقبة Content-Security-Policy-Report-Only لجمع المخالفات دون كسر الموقع.",
+        "حدّد المصادر المسموحة صراحةً (default-src 'self') وأضف النطاقات الخارجية المطلوبة فقط.",
+        "تجنّب 'unsafe-inline' و 'unsafe-eval'؛ استخدم nonce أو hash للسكربتات المضمّنة.",
+        "بعد استقرار السياسة، حوّلها إلى ترويسة Content-Security-Policy الفعلية."
+      ],
+      "snippets": {
+        "nginx": "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'\" always;",
+        "apache": "Header always set Content-Security-Policy \"default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'\"",
+        "express (helmet)": "app.use(helmet.contentSecurityPolicy({\n  directives: { defaultSrc: [\"'self'\"], objectSrc: [\"'none'\"], baseUri: [\"'self'\"] }\n}));"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy",
+        "https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html",
+        "https://csp-evaluator.withgoogle.com/"
+      ],
+      "cwe": "CWE-1021",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "مرتفع",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "vulnerable-js-library",
+      "title": "مكتبة JavaScript قديمة ذات ثغرات معروفة",
+      "severity": "medium",
+      "category": "سلامة المكونات",
+      "description": "تم اكتشاف إصدار قديم من مكتبة واجهة أمامية له ثغرات أمنية منشورة (غالباً XSS).",
+      "remediation": [
+        "حدّث المكتبة إلى أحدث إصدار مستقر واختبر التوافق.",
+        "استخدم أداة لمراقبة الاعتماديات مثل npm audit أو Dependabot أو Snyk.",
+        "أزل المكتبات غير المستخدمة."
+      ],
+      "snippets": {
+        "npm": "npm install jquery@latest\nnpm audit fix"
+      },
+      "references": [
+        "https://retirejs.github.io/retire.js/",
+        "https://owasp.org/Top10/A06_2021-Vulnerable_and_Outdated_Components/"
+      ],
+      "cwe": "CWE-1104",
+      "owasp": "A06:2021 – Vulnerable and Outdated Components",
+      "effort": "متوسط",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "jQuery 1.12.4 — CVE-2020-11022 / CVE-2020-11023 / CVE-2019-11358 (XSS, Prototype Pollution) — حدّث إلى 3.5.0+ (http://demo-shop.local/static/js/jquery-1.12.4.min.js)"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "directory-listing",
+      "title": "عرض محتويات المجلدات مفعّل (Directory Listing)",
+      "severity": "medium",
+      "category": "كشف المعلومات",
+      "description": "الخادم يعرض قائمة الملفات عند طلب مجلد لا يحتوي صفحة index، ما قد يكشف ملفات حساسة.",
+      "remediation": [
+        "عطّل عرض المجلدات في إعدادات الخادم."
+      ],
+      "snippets": {
+        "nginx": "autoindex off;",
+        "apache": "Options -Indexes"
+      },
+      "references": [
+        "https://cwe.mitre.org/data/definitions/548.html"
+      ],
+      "cwe": "CWE-548",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/static/js/"
+      ],
+      "evidence": [
+        "/static/js/ يعرض قائمة الملفات"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "cookie-no-httponly",
+      "title": "ملفات تعريف ارتباط بدون الخاصية HttpOnly",
+      "severity": "medium",
+      "category": "ملفات تعريف الارتباط والجلسات",
+      "description": "بدون HttpOnly يستطيع JavaScript قراءة ملف تعريف الارتباط، فتؤدي أي ثغرة XSS إلى سرقة الجلسة مباشرة.",
+      "remediation": [
+        "أضف HttpOnly لكل ملفات الجلسة والمصادقة.",
+        "اترك HttpOnly فقط لملفات تحتاجها الواجهة فعلاً ولا تحتوي على أسرار."
+      ],
+      "snippets": {
+        "php.ini": "session.cookie_httponly = 1",
+        "django (settings.py)": "SESSION_COOKIE_HTTPONLY = True"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#httponly-attribute"
+      ],
+      "cwe": "CWE-1004",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "Cookie: PHPSESSID"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "متوسطة",
+      "sla": "خلال 30 يوماً"
+    },
+    {
+      "id": "form-no-csrf",
+      "title": "نموذج POST بدون رمز حماية CSRF ظاهر",
+      "severity": "low",
+      "category": "التحكم في الوصول",
+      "description": "لم يُعثر على حقل مخفي يشبه رمز CSRF. إن لم تكن هناك حماية أخرى (SameSite أو ترويسة مخصصة) يمكن لموقع خبيث إرسال النموذج باسم المستخدم. (قد تكون نتيجة إيجابية كاذبة إن كانت الحماية بطريقة أخرى.)",
+      "remediation": [
+        "أضف رمز CSRF عشوائياً مرتبطاً بالجلسة لكل نموذج يغيّر البيانات وتحقّق منه على الخادم.",
+        "استخدم الحماية المدمجة في إطار العمل (Django, Laravel, Rails, ASP.NET) بدلاً من كتابتها يدوياً.",
+        "اجعل ملفات الجلسة SameSite=Lax كطبقة حماية إضافية."
+      ],
+      "snippets": {
+        "laravel (blade)": "<form method=\"POST\" action=\"/profile\">\n    @csrf\n    ...\n</form>",
+        "django": "<form method=\"post\">{% csrf_token %} ... </form>",
+        "express (csrf-csrf)": "const { doubleCsrfProtection } = doubleCsrf({ getSecret: () => process.env.CSRF_SECRET });\napp.use(doubleCsrfProtection);"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-352",
+      "owasp": "A01:2021 – Broken Access Control",
+      "effort": "متوسط",
+      "affected": [
+        "http://demo-shop.local/",
+        "http://demo-shop.local/login"
+      ],
+      "evidence": [
+        "POST http://demo-shop.local/subscribe — الحقول: email",
+        "POST http://demo-shop.local/login — الحقول: user, pass"
+      ],
+      "confidence": "محتمل",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "missing-referrer-policy",
+      "title": "ترويسة Referrer-Policy غير موجودة",
+      "severity": "low",
+      "category": "ترويسات الأمان",
+      "description": "قد تتسرّب عناوين URL الكاملة (وما فيها من معرّفات أو رموز) إلى المواقع الخارجية عبر ترويسة Referer.",
+      "remediation": [
+        "أضف Referrer-Policy: strict-origin-when-cross-origin (أو no-referrer للصفحات الحساسة)."
+      ],
+      "snippets": {
+        "nginx": "add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;",
+        "apache": "Header always set Referrer-Policy \"strict-origin-when-cross-origin\""
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy"
+      ],
+      "cwe": "CWE-200",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "missing-xcto",
+      "title": "ترويسة X-Content-Type-Options غير موجودة",
+      "severity": "low",
+      "category": "ترويسات الأمان",
+      "description": "بدون nosniff قد يخمّن المتصفح نوع الملف ويُنفّذ ملفاً مرفوعاً كسكربت.",
+      "remediation": [
+        "أضف الترويسة X-Content-Type-Options: nosniff لكل الاستجابات."
+      ],
+      "snippets": {
+        "nginx": "add_header X-Content-Type-Options \"nosniff\" always;",
+        "apache": "Header always set X-Content-Type-Options \"nosniff\""
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options"
+      ],
+      "cwe": "CWE-693",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "missing-sri",
+      "title": "سكربتات خارجية بدون فحص سلامة (SRI)",
+      "severity": "low",
+      "category": "سلامة المكونات",
+      "description": "تحميل سكربتات من نطاقات خارجية (CDN) بدون الخاصية integrity يعني أن اختراق الـ CDN يؤدي إلى تنفيذ شيفرة خبيثة على موقعك.",
+      "remediation": [
+        "أضف integrity و crossorigin=\"anonymous\" لكل سكربت أو ملف CSS من نطاق خارجي بإصدار ثابت.",
+        "يمكن توليد الـ hash عبر srihash.org أو الأمر في المثال."
+      ],
+      "snippets": {
+        "html": "<script src=\"https://cdn.example.com/lib.min.js\"\n        integrity=\"sha384-...\"\n        crossorigin=\"anonymous\"></script>",
+        "shell": "curl -s URL | openssl dgst -sha384 -binary | openssl base64 -A"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity",
+        "https://www.srihash.org/"
+      ],
+      "cwe": "CWE-353",
+      "owasp": "A08:2021 – Software and Data Integrity Failures",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "<script> https://cdn.example.net/lib.js"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "sensitive-comments",
+      "title": "تعليقات HTML تحتوي على معلومات حساسة",
+      "severity": "low",
+      "category": "كشف المعلومات",
+      "description": "تعليقات في الشيفرة المرسلة للمتصفح تذكر كلمات مرور أو مفاتيح أو ملاحظات داخلية.",
+      "remediation": [
+        "أزل التعليقات الحساسة من القوالب، واستخدم أداة تصغير (minifier) تحذف التعليقات عند البناء.",
+        "إذا كان التعليق يحتوي سرّاً حقيقياً فغيّره فوراً."
+      ],
+      "snippets": {},
+      "references": [
+        "https://cwe.mitre.org/data/definitions/615.html"
+      ],
+      "cwe": "CWE-615",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "<!-- TODO: remove before prod, db_pass = hunter2 -->"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "server-version-disclosure",
+      "title": "كشف نوع وإصدار برنامج الخادم",
+      "severity": "low",
+      "category": "كشف المعلومات",
+      "description": "ترويسة Server تكشف اسم البرنامج ورقم إصداره، ما يسهّل على المهاجم البحث عن ثغرات معروفة لهذا الإصدار.",
+      "remediation": [
+        "أخفِ رقم الإصدار من ترويسة Server.",
+        "حافظ على تحديث الخادم بأحدث الإصدارات الأمنية بغض النظر عن الإخفاء."
+      ],
+      "snippets": {
+        "nginx": "server_tokens off;",
+        "apache": "ServerTokens Prod\nServerSignature Off",
+        "iis (web.config)": "<security><requestFiltering removeServerHeader=\"true\" /></security>"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-200",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "Server: Apache/2.4.29"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "x-powered-by-disclosure",
+      "title": "كشف التقنية المستخدمة عبر X-Powered-By",
+      "severity": "low",
+      "category": "كشف المعلومات",
+      "description": "ترويسات مثل X-Powered-By أو X-AspNet-Version تكشف لغة البرمجة أو الإطار وإصداره.",
+      "remediation": [
+        "أزل ترويسات X-Powered-By / X-AspNet-Version / X-AspNetMvc-Version من الاستجابات."
+      ],
+      "snippets": {
+        "php.ini": "expose_php = Off",
+        "express": "app.disable('x-powered-by');  // أو استخدم helmet",
+        "nginx (كوسيط)": "proxy_hide_header X-Powered-By;",
+        "asp.net (web.config)": "<httpRuntime enableVersionHeader=\"false\" />"
+      },
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"
+      ],
+      "cwe": "CWE-200",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "X-Powered-By: PHP/5.6.40"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "cookie-no-samesite",
+      "title": "ملفات تعريف ارتباط بدون الخاصية SameSite",
+      "severity": "low",
+      "category": "ملفات تعريف الارتباط والجلسات",
+      "description": "SameSite تحد من إرسال ملف تعريف الارتباط في الطلبات القادمة من مواقع أخرى، وهي حماية إضافية ضد CSRF.",
+      "remediation": [
+        "أضف SameSite=Lax (أو Strict للملفات الحساسة). استخدم None فقط مع Secure عند الحاجة الفعلية."
+      ],
+      "snippets": {
+        "set-cookie": "Set-Cookie: session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie#samesitesamesite-value"
+      ],
+      "cwe": "CWE-1275",
+      "owasp": "A01:2021 – Broken Access Control",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "Cookie: PHPSESSID"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "منخفضة",
+      "sla": "خلال 90 يوماً"
+    },
+    {
+      "id": "missing-security-txt",
+      "title": "ملف security.txt غير موجود",
+      "severity": "info",
+      "category": "إعدادات الخادم",
+      "description": "ملف /.well-known/security.txt يخبر الباحثين الأمنيين كيف يبلّغونك عن الثغرات (RFC 9116).",
+      "remediation": [
+        "أنشئ الملف /.well-known/security.txt يحتوي على Contact و Expires على الأقل."
+      ],
+      "snippets": {
+        "security.txt": "Contact: mailto:security@example.com\nExpires: 2027-12-31T23:59:59Z\nPreferred-Languages: ar, en"
+      },
+      "references": [
+        "https://securitytxt.org/",
+        "https://www.rfc-editor.org/rfc/rfc9116"
+      ],
+      "cwe": null,
+      "owasp": null,
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/.well-known/security.txt"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "معلوماتية",
+      "sla": "عند المراجعة القادمة"
+    },
+    {
+      "id": "missing-permissions-policy",
+      "title": "ترويسة Permissions-Policy غير موجودة",
+      "severity": "info",
+      "category": "ترويسات الأمان",
+      "description": "تتيح هذه الترويسة تعطيل ميزات المتصفح غير المستخدمة (الكاميرا، الميكروفون، الموقع الجغرافي) لتقليل أثر أي سكربت خبيث.",
+      "remediation": [
+        "أضف Permissions-Policy وعطّل الميزات التي لا يحتاجها موقعك."
+      ],
+      "snippets": {
+        "nginx": "add_header Permissions-Policy \"camera=(), microphone=(), geolocation=()\" always;"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Permissions-Policy"
+      ],
+      "cwe": "CWE-693",
+      "owasp": "A05:2021 – Security Misconfiguration",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [],
+      "confidence": "مؤكد",
+      "severity_ar": "معلوماتية",
+      "sla": "عند المراجعة القادمة"
+    },
+    {
+      "id": "email-disclosure",
+      "title": "عناوين بريد إلكتروني ظاهرة في الصفحات",
+      "severity": "info",
+      "category": "كشف المعلومات",
+      "description": "عناوين البريد الظاهرة نصاً قد تُجمع تلقائياً لأغراض الرسائل المزعجة والتصيّد.",
+      "remediation": [
+        "استخدم نموذج تواصل بدلاً من عرض البريد، أو اعرض عنواناً عاماً مخصصاً لذلك."
+      ],
+      "snippets": {},
+      "references": [],
+      "cwe": "CWE-200",
+      "owasp": null,
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/"
+      ],
+      "evidence": [
+        "sales@shop-demo.test"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "معلوماتية",
+      "sla": "عند المراجعة القادمة"
+    },
+    {
+      "id": "robots-sensitive",
+      "title": "ملف robots.txt يكشف مسارات حساسة",
+      "severity": "info",
+      "category": "كشف المعلومات",
+      "description": "robots.txt ملف عام؛ ذكر مسارات إدارية أو خاصة فيه يدلّ المهاجمين عليها مباشرة.",
+      "remediation": [
+        "لا تعتمد على robots.txt لإخفاء المسارات؛ احمِها بالمصادقة.",
+        "أزل المسارات الحساسة من الملف واستخدم ترويسة X-Robots-Tag: noindex بدلاً منه."
+      ],
+      "snippets": {},
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/Robots_txt"
+      ],
+      "cwe": "CWE-200",
+      "owasp": null,
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/robots.txt"
+      ],
+      "evidence": [
+        "Disallow: /admin-backup/"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "معلوماتية",
+      "sla": "عند المراجعة القادمة"
+    },
+    {
+      "id": "password-autocomplete",
+      "title": "حقل كلمة مرور بدون تحديد autocomplete",
+      "severity": "info",
+      "category": "ملفات تعريف الارتباط والجلسات",
+      "description": "تحديد autocomplete بشكل صحيح يساعد مدراء كلمات المرور ويمنع الحفظ في الحقول غير المناسبة.",
+      "remediation": [
+        "استخدم autocomplete=\"current-password\" في تسجيل الدخول و \"new-password\" في التسجيل وتغيير كلمة المرور."
+      ],
+      "snippets": {
+        "html": "<input type=\"password\" name=\"password\" autocomplete=\"current-password\">"
+      },
+      "references": [
+        "https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes/autocomplete"
+      ],
+      "cwe": "CWE-522",
+      "owasp": "A07:2021 – Identification and Authentication Failures",
+      "effort": "منخفض",
+      "affected": [
+        "http://demo-shop.local/login"
+      ],
+      "evidence": [
+        "حقل كلمة المرور «pass»"
+      ],
+      "confidence": "مؤكد",
+      "severity_ar": "معلوماتية",
+      "sla": "عند المراجعة القادمة"
+    }
+  ],
+  "generator": "WebSec Scanner 1.0.0",
+  "executive_summary": "تم فحص 4 صفحة باستخدام 51 طلباً، واكتُشفت 25 ملاحظة أمنية (2 حرجة، 4 عالية، 6 متوسطة، 8 منخفضة، 5 معلوماتية). الدرجة الأمنية 0/100 بتقدير F. توجد 6 ثغرة حرجة/عالية الخطورة يجب إصلاحها أولاً وفق المهل الموضّحة في خطة الإصلاح، لأنها قد تؤدي إلى تسريب بيانات أو اختراق الحسابات."
+}
