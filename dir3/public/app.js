@@ -21,9 +21,9 @@
   const SCAN_STATUS = { queued: 'في الانتظار', running: 'قيد التشغيل', done: 'مكتمل', failed: 'فشل' };
   const TYPE_INFO = {
     quick: { desc: 'نظرة أولية على المنافذ الشائعة وTLS ورؤوس الأمان.', time: '~ 1 دقيقة' },
-    web: { desc: 'TLS، رؤوس الأمان، ملفات تعريف الارتباط، الملفات المكشوفة، CORS وDNS.', time: '~ 1–2 دقيقة' },
-    net: { desc: 'فحص موسّع لـ 40 منفذاً شائعاً مع TLS وسجلات DNS.', time: '~ 1–3 دقائق' },
-    api: { desc: 'رؤوس الأمان وسياسة CORS وملفات تعريف الارتباط لواجهات REST.', time: '~ 1 دقيقة' }
+    web: { desc: 'TLS، رؤوس الأمان، الملفات المكشوفة، CORS، DNS ومطابقة الثغرات المعروفة (CVE).', time: '~ 1–3 دقائق' },
+    net: { desc: 'فحص موسّع لـ 40 منفذاً مع لافتات الخدمات وTLS وDNS ومطابقة CVE.', time: '~ 2–5 دقائق' },
+    api: { desc: 'رؤوس الأمان وسياسة CORS وملفات تعريف الارتباط ومطابقة CVE لواجهات REST.', time: '~ 1–3 دقائق' }
   };
   const CHECK_INFO = {
     ports: { desc: 'اكتشاف المنافذ المفتوحة والخدمات الخطرة المكشوفة', tag: 'TCP' },
@@ -31,7 +31,10 @@
     headers: { desc: 'HSTS، CSP، X-Frame-Options وغيرها', tag: 'HTTP' },
     web: { desc: 'توجيه HTTPS، ملفات تعريف الارتباط، ملفات مكشوفة، CORS', tag: 'OWASP' },
     components: { desc: 'كشف إصدارات الخادم والمكونات القديمة', tag: 'CWE-1104' },
-    dns: { desc: 'سجلات SPF وDMARC وCAA لمنع انتحال النطاق', tag: 'DNS' }
+    dns: { desc: 'سجلات SPF وDMARC وCAA لمنع انتحال النطاق', tag: 'DNS' },
+    intel: { desc: 'كل عناوين IPv4/IPv6، الاسم العكسي، ASN، مالك الشبكة، الدولة، وكشف CDN/WAF', tag: 'DNS · RDAP · ASN' },
+    cve: { desc: 'مطابقة الإصدارات المكتشفة مع NVD وقائمة CISA KEV ودرجات EPSS', tag: 'CVE · KEV · EPSS' },
+    nmap: { desc: 'اكتشاف الخدمات وإصداراتها بدقة عبر Nmap -sV (يتطلب تثبيت Nmap)', tag: 'nmap -sV' }
   };
 
   const nf = new Intl.NumberFormat('en-US');
@@ -188,6 +191,7 @@
       else if (name === 'scans') await renderScans(alive);
       else if (name === 'assets') await renderAssets(alive);
       else if (name === 'findings') await renderFindings(alive, params);
+      else if (name === 'ip') await renderIp(alive, params);
       else view.innerHTML = emptyState('الصفحة غير موجودة', 'تحقق من الرابط أو عُد إلى لوحة التحكم.', '#/', 'لوحة التحكم');
     } catch (e) {
       if (alive()) view.innerHTML = emptyState('تعذّر تحميل البيانات', e.message, location.hash || '#/', 'إعادة المحاولة');
@@ -417,8 +421,11 @@
               <h3 style="margin:4px 0 6px;font-size:15px;font-weight:600;color:var(--text-2)">الفحوصات المضمّنة</h3>
               ${Object.entries(meta.checks)
                 .map(
-                  ([id, name]) => `<label class="check-row"><input type="checkbox" data-check="${id}" ${st.checks.has(id) ? 'checked' : ''}>
-                  <span><b>${esc(name)}</b><small>${esc(CHECK_INFO[id].desc)}</small></span><span class="tag">${esc(CHECK_INFO[id].tag)}</span></label>`
+                  ([id, name]) => {
+                    const off = id === 'nmap' && !meta.nmap;
+                    return `<label class="check-row${off ? ' off' : ''}"><input type="checkbox" data-check="${id}" ${st.checks.has(id) ? 'checked' : ''} ${off ? 'disabled' : ''}>
+                  <span><b>${esc(name)}</b><small>${esc(off ? 'غير متاح: ثبّت Nmap من nmap.org ثم أعد تشغيل درع' : CHECK_INFO[id].desc)}</small></span><span class="tag">${esc(id === 'nmap' && meta.nmap ? 'v' + meta.nmap.version : CHECK_INFO[id].tag)}</span></label>`;
+                  }
                 )
                 .join('')}
             </div>
@@ -551,7 +558,7 @@
       </div>`;
 
     if (s.status === 'queued' || s.status === 'running') {
-      const order = ['ports', 'tls', 'headers', 'web', 'components', 'dns'].filter((c) => s.checks.includes(c));
+      const order = (meta.order || []).filter((c) => s.checks.includes(c));
       const curIdx = order.findIndex((c) => meta.checks[c] === s.step);
       view.innerHTML =
         head +
@@ -606,6 +613,8 @@
         </div>
         <div class="sev-grid">${['c', 'h', 'm', 'l', 'i'].map((k) => `<div class="sev-tile"><span style="color:var(--${k}-fg)">${SEV[k].label}</span><b>${c[k]}</b></div>`).join('')}</div>
       </section>
+      ${s.intel ? `<section class="card">${intelHtml(s.intel)}</section>` : ''}
+      ${s.components && s.components.length || s.services && s.services.length ? `<section class="card">${stackHtml(s)}</section>` : ''}
 
       <section class="row">
         <div class="card findings">
@@ -657,6 +666,7 @@
         }
       })
     );
+    bindCopyIp();
     $('#copy-ev') &&
       $('#copy-ev').addEventListener('click', () => navigator.clipboard.writeText(cur.evidence).then(() => toast('تم نسخ الدليل')));
     bindReportActions(s);
@@ -676,6 +686,7 @@
       <div><h3>الوصف</h3><p>${esc(f.desc)}</p></div>
       ${f.evidence ? `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3>دليل الاكتشاف</h3><button type="button" class="btn btn-sm no-print" id="copy-ev">نسخ</button></div><pre class="evidence">${esc(f.evidence)}</pre></div>` : ''}
       ${f.fix ? `<div class="fix"><h3>${icon.check} التوصية للمعالجة</h3><p>${esc(f.fix)}</p></div>` : ''}
+      ${f.cves && f.cves.length ? cveHtml(f.cves) : ''}
       ${
         f.sev === 'i'
           ? ''
@@ -729,6 +740,141 @@
       });
   }
 
+
+  /* ------------------------------ معلومات IP ------------------------------ */
+
+  function flag(cc) {
+    if (!/^[A-Z]{2}$/i.test(cc || '')) return '';
+    return esc(cc.toUpperCase());
+  }
+
+  function intelHtml(intel) {
+    const rows = intel.ips
+      .map((x) => {
+        const owner = x.rdap ? x.rdap.org || x.rdap.name : '';
+        const country = (x.asn && x.asn.country) || (x.rdap && x.rdap.country) || '';
+        return `<tr>
+          <td><div style="display:flex;align-items:center;gap:8px"><span class="mono ltr" style="font-size:14px;font-weight:600">${esc(x.ip)}</span>
+            <button type="button" class="btn btn-sm copy-ip no-print" data-ip="${esc(x.ip)}" aria-label="نسخ ${esc(x.ip)}">نسخ</button></div>
+            <div class="muted" style="font-size:12px">IPv${x.version}${x.primary ? ' · العنوان المفحوص' : ''}${x.private ? ' · شبكة داخلية' : ''}</div></td>
+          <td class="mono ltr" style="font-size:12px;text-align:right">${esc(x.ptr && x.ptr.length ? x.ptr.join(', ') : '—')}</td>
+          <td>${x.asn ? `<span class="mono">AS${esc(x.asn.asn)}</span><div style="font-size:12px;color:var(--text-2)">${esc(x.asn.name)}</div>` : '<span class="muted">—</span>'}</td>
+          <td>${owner ? esc(owner) : '<span class="muted">—</span>'}${x.rdap && x.rdap.handle ? `<div class="mono muted" style="font-size:11px">${esc(x.rdap.handle)}</div>` : ''}</td>
+          <td class="mono ltr" style="font-size:12px;text-align:right">${esc((x.rdap && (x.rdap.cidr || x.rdap.range)) || (x.asn && x.asn.prefix) || '—')}</td>
+          <td>${country ? `<span class="pill pill-i">${flag(country)}</span>` : '<span class="muted">—</span>'}</td>
+          <td class="ltr" style="font-size:12px;text-align:right">${x.rdap && x.rdap.abuseEmail ? `<a href="mailto:${esc(x.rdap.abuseEmail)}">${esc(x.rdap.abuseEmail)}</a>` : '<span class="muted">—</span>'}</td>
+        </tr>`;
+      })
+      .join('');
+    return `
+      <div class="card-head">
+        <div><h2>معلومات IP والاستضافة</h2><span class="sub">${intel.ips.length} عنوان · <span class="mono ltr">${esc(intel.host)}</span></span></div>
+        ${intel.cdn ? `<span class="pill pill-l">خلف ${esc(intel.cdn.name)}</span>` : '<span class="pill pill-i">اتصال مباشر — بدون CDN ظاهر</span>'}
+      </div>
+      ${intel.cdn ? `<div class="info-box" style="margin-bottom:14px">الموقع يعمل خلف ${esc(intel.cdn.name)}، لذا العناوين أدناه تخص شبكة المزوّد وليس الخادم الأصلي.</div>` : ''}
+      <div class="table-wrap"><table>
+        <thead><tr><th>عنوان IP</th><th>الاسم العكسي (PTR)</th><th>ASN</th><th>مالك الشبكة</th><th>النطاق</th><th>الدولة</th><th>بلاغات الإساءة</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      ${
+        intel.nameservers || intel.mx
+          ? `<dl class="meta-grid" style="margin-top:16px">
+          ${intel.cname && intel.cname.length ? `<div><dt>CNAME</dt><dd class="mono ltr" style="font-size:13px">${esc(intel.cname.join(', '))}</dd></div>` : ''}
+          <div><dt>خوادم الأسماء (NS)</dt><dd class="mono ltr" style="font-size:13px">${esc((intel.nameservers || []).join('\n') || '—')}</dd></div>
+          <div><dt>خوادم البريد (MX)</dt><dd class="mono ltr" style="font-size:13px">${esc((intel.mx || []).join('\n') || '—')}</dd></div>
+        </dl>`
+          : ''
+      }
+      ${intel.errors && intel.errors.length ? `<p class="muted" style="font-size:12px;margin:12px 0 0">${esc(intel.errors.join(' · '))}</p>` : ''}`;
+  }
+
+  function stackHtml(s) {
+    const comps = s.components || [];
+    const svcs = s.services || [];
+    return `
+      <div class="card-head"><div><h2>الخدمات والمكونات المكتشفة</h2><span class="sub">${svcs.length} خدمة · ${comps.length} مكوّن بإصدار معروف</span></div></div>
+      <div class="row">
+        ${svcs.length ? `<div style="flex:1 1 320px;min-width:0"><div class="table-wrap"><table><thead><tr><th>المنفذ</th><th>الخدمة</th><th>اللافتة / الإصدار</th></tr></thead><tbody>
+          ${svcs.map((x) => `<tr><td class="mono">${esc(x.port)}/${esc(x.proto)}</td><td>${esc(x.service)}</td><td class="mono ltr" style="font-size:12px;text-align:right">${esc(x.banner || '—')}</td></tr>`).join('')}
+        </tbody></table></div></div>` : ''}
+        ${comps.length ? `<div style="flex:1 1 320px;min-width:0"><div class="table-wrap"><table><thead><tr><th>المكوّن</th><th>الإصدار</th><th>المصدر</th></tr></thead><tbody>
+          ${comps.map((x) => `<tr><td>${esc(x.label || x.product)}</td><td class="mono">${esc(x.version)}</td><td class="muted" style="font-size:12px">${esc(x.source || '')}</td></tr>`).join('')}
+        </tbody></table></div></div>` : ''}
+      </div>`;
+  }
+
+  const CVE_SEV = (n) => (n >= 9 ? 'c' : n >= 7 ? 'h' : n >= 4 ? 'm' : n > 0 ? 'l' : 'i');
+  const pct = (x) => (x == null ? '—' : (x * 100).toFixed(x < 0.1 ? 2 : 1) + '%');
+
+  function cveHtml(cves) {
+    const kev = cves.filter((c) => c.kev).length;
+    return `<div>
+      <h3>الثغرات المعروفة (${cves.length})${kev ? ` · <span style="color:var(--c-fg)">${kev} مستغلة فعلياً</span>` : ''}</h3>
+      <p class="muted" style="font-size:12px;margin-bottom:10px">المصادر: NVD (التفاصيل وCVSS) · CISA KEV (الاستغلال الفعلي) · FIRST EPSS (احتمال الاستغلال خلال 30 يوماً). الأوصاف بالإنجليزية كما وردت في المصدر.</p>
+      <ul class="cve-list">${cves
+        .map(
+          (c) => `<li><details>
+          <summary>
+            <span class="sev pill-${CVE_SEV(c.cvss || 0)} mono">${c.cvss ?? '—'}</span>
+            <span class="mono ltr" style="font-weight:600">${esc(c.id)}</span>
+            ${c.kev ? `<span class="pill pill-c">مستغلة فعلياً${c.kev.ransomware ? ' · فدية' : ''}</span>` : ''}
+            ${c.exploitRef ? '<span class="pill pill-h">يوجد استغلال منشور</span>' : ''}
+            <span class="cve-epss" title="احتمال الاستغلال (EPSS)">EPSS ${pct(c.epss)}</span>
+          </summary>
+          <div class="cve-body">
+            <p class="ltr" style="text-align:left">${esc(c.description)}</p>
+            <dl class="meta-grid">
+              <div><dt>CVSS ${esc(c.cvssVersion || '')}</dt><dd class="mono ltr" style="font-size:12px">${esc(c.vector || '—')}</dd></div>
+              <div><dt>CWE</dt><dd class="mono">${esc(c.cwe || '—')}</dd></div>
+              <div><dt>تاريخ النشر</dt><dd>${esc(c.published ? c.published.slice(0, 10) : '—')}</dd></div>
+              <div><dt>EPSS (الترتيب المئوي)</dt><dd class="mono">${pct(c.epss)} (${c.epssPercentile != null ? Math.round(c.epssPercentile * 100) : '—'})</dd></div>
+            </dl>
+            ${c.kev ? `<div class="warn" style="margin-top:12px"><span><b>CISA KEV:</b> أُضيفت ${esc(c.kev.added)} — ${esc(c.kev.action || '')}</span></div>` : ''}
+            <div class="cve-links">
+              <a href="https://nvd.nist.gov/vuln/detail/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer">NVD</a>
+              <a href="https://www.cve.org/CVERecord?id=${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer">CVE.org</a>
+              ${(c.references || []).filter((r) => /^https?:\/\//.test(r.url)).slice(0, 4).map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" class="ltr">${esc(new URL(r.url).hostname)}${r.tags.includes('Patch') ? ' (ترقيع)' : r.tags.includes('Exploit') ? ' (استغلال)' : ''}</a>`).join('')}
+            </div>
+          </div>
+        </details></li>`
+        )
+        .join('')}</ul></div>`;
+  }
+
+  function bindCopyIp() {
+    view.querySelectorAll('.copy-ip').forEach((b) => b.addEventListener('click', () => navigator.clipboard.writeText(b.dataset.ip).then(() => toast('تم نسخ ' + b.dataset.ip))));
+  }
+
+  /* ------------------------------ صفحة كشف IP ------------------------------ */
+
+  async function renderIp(alive, params) {
+    const q = params.get('q') || '';
+    view.innerHTML = `
+      <div class="page-head"><div><h1>كشف IP</h1><p>اعرض كل عناوين IP للنطاق، الاسم العكسي، رقم ASN، مالك الشبكة، الدولة، ومزوّد CDN/WAF.</p></div></div>
+      <form class="card" id="ip-form" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+        <div class="field" style="flex:1 1 320px"><label for="ip-q">النطاق أو عنوان IP</label>
+          <input class="input ltr" id="ip-q" dir="ltr" placeholder="example.com" value="${esc(q)}" autocomplete="off" spellcheck="false" required></div>
+        <button class="btn btn-primary" type="submit" style="min-height:48px">كشف</button>
+      </form>
+      <div id="ip-out"></div>`;
+    $('#ip-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = $('#ip-q').value.trim();
+      if (v) location.hash = '#/ip?q=' + encodeURIComponent(v);
+    });
+    if (!q) return $('#ip-q').focus();
+    const out = $('#ip-out');
+    out.innerHTML = '<div class="skeleton"></div>';
+    try {
+      const intel = await api('/api/ip?target=' + encodeURIComponent(q));
+      if (!alive()) return;
+      out.innerHTML = `<section class="card">${intelHtml(intel)}</section>
+        <div class="actions" style="margin-top:16px"><a class="btn btn-primary" href="#/new?target=${encodeURIComponent(q)}">فحص هذا الهدف أمنياً</a></div>`;
+      bindCopyIp();
+    } catch (e) {
+      if (alive()) out.innerHTML = `<div class="card empty"><h2>تعذّر الكشف</h2><p>${esc(e.message)}</p></div>`;
+    }
+  }
+
   /* ------------------------------ قائمة الفحوصات ------------------------------ */
 
   async function renderScans(alive) {
@@ -772,7 +918,7 @@
           ? `<div class="asset-grid">${assets
               .map(
                 (a) => `<div class="card asset">
-                <div class="asset-top"><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b>${esc(a.host)}</b><span class="mono muted ltr" style="font-size:12px">${esc(a.ip || '')}</span></div>
+                <div class="asset-top"><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b>${esc(a.host)}</b><span class="mono muted ltr" style="font-size:12px">${esc(a.ip || '')}</span>${a.asn ? `<span class="muted" style="font-size:12px">${esc(a.asn)}${a.country ? ' · ' + esc(a.country) : ''}</span>` : ''}${a.cdn ? `<span><span class="pill pill-l">${esc(a.cdn)}</span></span>` : ''}</div>
                 <span class="score ${scoreClass(a.score)}" style="font-size:28px">${a.score ?? '—'}</span></div>
                 ${countsHtml(a.counts)}
                 <div class="muted" style="font-size:13px">${a.scans} فحص · آخر فحص ${esc(ago(a.lastScanAt))}${a.schedule ? ` · <span class="pill pill-l">مجدول ${EVERY_LABEL[a.schedule.every]}</span>` : ''}</div>

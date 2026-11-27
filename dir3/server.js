@@ -7,14 +7,23 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Store } = require('./src/store');
 const { parseTarget, resolveHost, TargetError, allowPrivate } = require('./src/targets');
-const { runScan, scoreOf, SCAN_TYPES, CHECKS } = require('./src/scanner');
+const { runScan, scoreOf, SCAN_TYPES, CHECKS, ORDER } = require('./src/scanner');
+const vulndb = require('./src/vulndb');
+const { ipIntel } = require('./src/intel');
+const { nmapAvailable } = require('./src/components');
+const { fetchFollow } = require('./src/netutil');
+const { isPrivateIp } = require('./src/targets');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 const TOKEN = process.env.DIR3_TOKEN || '';
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_SCANS || 2);
 const PUBLIC = path.join(__dirname, 'public');
-const store = new Store(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const store = new Store(DATA_DIR);
+vulndb.init(DATA_DIR);
+let nmapInfo = null;
+nmapAvailable().then((n) => (nmapInfo = n));
 
 /* ------------------------------- أدوات ------------------------------- */
 
@@ -107,7 +116,7 @@ function counts(findings) {
 }
 
 function summary(s) {
-  const { findings, ...rest } = s;
+  const { findings, intel, components, services, ...rest } = s;
   return { ...rest, counts: counts(findings) };
 }
 
@@ -158,6 +167,9 @@ async function execute(scan) {
       scan.step = step;
     });
     scan.findings = result.findings;
+    scan.intel = result.intel;
+    scan.components = result.components;
+    scan.services = result.services;
     scan.requests = result.requests;
     scan.score = scoreOf(scan.findings);
     scan.status = 'done';
@@ -331,6 +343,9 @@ async function api(req, res, url) {
       types: Object.fromEntries(Object.entries(SCAN_TYPES).map(([k, v]) => [k, { name: v.name, checks: v.checks }])),
       checks: CHECKS,
       allowPrivate: allowPrivate(),
+      order: ORDER,
+      nmap: nmapInfo,
+      nvdKey: !!process.env.NVD_API_KEY,
       authRequired: !!TOKEN,
       authed: isAuthed(req)
     });
@@ -360,6 +375,32 @@ async function api(req, res, url) {
   if (p === '/api/stats' && m === 'GET') {
     const r = Number(url.searchParams.get('range')) || 30;
     return send(res, 200, stats([7, 30, 90].includes(r) ? r : 30));
+  }
+
+  if (p === '/api/ip' && m === 'GET') {
+    if (!rateLimit('ip:' + clientIp, 120)) return fail(res, 429, 'تجاوزت الحد المسموح من الاستعلامات في الساعة');
+    let t;
+    try {
+      t = parseTarget(url.searchParams.get('target') || '');
+    } catch (e) {
+      return fail(res, 400, e.message);
+    }
+    let primary = null;
+    let headers = {};
+    try {
+      const r = await resolveHost(t.host);
+      primary = r.address;
+      // طلب واحد خفيف لكشف CDN/WAF من الرؤوس
+      const scheme = t.scheme || 'https';
+      const resp = await fetchFollow(`${scheme}://${t.host}${t.port ? ':' + t.port : ''}/`, { ip: r.address, family: r.family, timeout: 6000, maxBody: 2048 }).catch(() => null);
+      if (resp) headers = resp.headers;
+    } catch (e) {
+      if (!(e instanceof TargetError)) throw e;
+      if (!/داخلي/.test(e.message)) return fail(res, 400, e.message);
+    }
+    const intel = await ipIntel(t.host, { primaryIp: primary, headers });
+    if (!intel.ips.length) return fail(res, 404, 'لا توجد عناوين IP لهذا النطاق');
+    return send(res, 200, intel);
   }
 
   if (p === '/api/scans' && m === 'GET') {
@@ -448,7 +489,8 @@ async function api(req, res, url) {
     }
     const out = [...hosts.values()].map((a) => {
       const l = latest.get(a.host);
-      return { ...a, ip: l && l.ip, score: l ? l.score : null, lastScanId: l && l.id, counts: l ? counts(l.findings) : null, schedule: store.schedules.find((x) => x.host === a.host) || null };
+      const pip = l && l.intel ? l.intel.ips.find((x) => x.primary) || l.intel.ips[0] : null;
+      return { ...a, ip: l && l.ip, asn: pip && pip.asn ? `AS${pip.asn.asn} ${pip.asn.name}` : null, country: pip ? (pip.asn && pip.asn.country) || (pip.rdap && pip.rdap.country) || null : null, cdn: l && l.intel && l.intel.cdn ? l.intel.cdn.name : null, score: l ? l.score : null, lastScanId: l && l.id, counts: l ? counts(l.findings) : null, schedule: store.schedules.find((x) => x.host === a.host) || null };
     });
     return send(res, 200, out.sort((a, b) => (a.lastScanAt < b.lastScanAt ? 1 : -1)));
   }

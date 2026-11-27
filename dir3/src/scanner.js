@@ -6,24 +6,32 @@ const net = require('node:net');
 const tls = require('node:tls');
 const crypto = require('node:crypto');
 const { request, fetchFollow, tcpProbe, tlsProbe } = require('./netutil');
+const comps = require('./components');
+const vulndb = require('./vulndb');
+const { ipIntel } = require('./intel');
 
 const CVSS = { c: 9.1, h: 7.5, m: 5.3, l: 3.1, i: 0 };
 
 const SCAN_TYPES = {
-  quick: { name: 'فحص سريع', checks: ['ports', 'tls', 'headers', 'components'], ports: 'quick' },
-  web: { name: 'تطبيق ويب شامل', checks: ['tls', 'headers', 'web', 'components', 'dns'], ports: 'quick' },
-  net: { name: 'البنية الشبكية', checks: ['ports', 'tls', 'components', 'dns'], ports: 'full' },
-  api: { name: 'واجهات API', checks: ['tls', 'headers', 'web', 'components'], ports: 'quick' }
+  quick: { name: 'فحص سريع', checks: ['intel', 'ports', 'tls', 'headers', 'components'], ports: 'quick' },
+  web: { name: 'تطبيق ويب شامل', checks: ['intel', 'tls', 'headers', 'web', 'components', 'cve', 'dns'], ports: 'quick' },
+  net: { name: 'البنية الشبكية', checks: ['intel', 'ports', 'tls', 'components', 'cve', 'dns'], ports: 'full' },
+  api: { name: 'واجهات API', checks: ['intel', 'tls', 'headers', 'web', 'components', 'cve'], ports: 'quick' }
 };
 
 const CHECKS = {
+  intel: 'كشف IP ومعلومات الاستضافة',
   ports: 'فحص المنافذ والخدمات',
   tls: 'تكوين SSL/TLS',
   headers: 'رؤوس الأمان',
   web: 'ثغرات إعدادات الويب',
   components: 'كشف الإصدارات والمكونات',
-  dns: 'أمان DNS والبريد'
+  dns: 'أمان DNS والبريد',
+  cve: 'قاعدة الثغرات المعروفة (NVD · KEV · EPSS)',
+  nmap: 'Nmap — كشف الخدمات المتقدم'
 };
+
+const BANNER_PORTS = [21, 22, 25, 110, 143, 587, 3306];
 
 const PORTS_QUICK = [21, 22, 23, 25, 80, 443, 445, 3306, 3389, 5432, 6379, 8080, 8443, 27017];
 const PORTS_FULL = PORTS_QUICK.concat([53, 110, 111, 135, 139, 143, 465, 587, 993, 995, 1433, 1521, 2049, 2375, 2376, 5000, 5601, 5900, 5984, 8000, 8081, 8888, 9000, 9090, 9200, 11211]);
@@ -107,6 +115,16 @@ class Context {
     this.httpsOk = null;
     this.openPorts = null;
     this.gentle = scan.intensity === 'gentle';
+    this.components = [];
+    this.services = [];
+    this.intel = null;
+    this.keys = new Set();
+  }
+  addComponent(c) {
+    if (!c || !c.version) return;
+    const k = (c.cpe || c.product) + '@' + c.version;
+    if (this.components.some((x) => (x.cpe || x.product) + '@' + x.version === k)) return;
+    this.components.push({ ...c, label: c.label || (vulndb.PRODUCTS[c.product] || {}).label || c.product });
   }
   hostPort(defaultPort) {
     const p = this.port || defaultPort;
@@ -121,6 +139,8 @@ class Context {
     return request(url, { ip: this.ip, family: this.family, counter: this.counter, ...opts });
   }
   add(f) {
+    if (this.keys.has(f.key)) return;
+    this.keys.add(f.key);
     const sev = f.sev;
     this.findings.push({
       id: 'F-' + crypto.randomBytes(4).toString('hex'),
@@ -134,7 +154,8 @@ class Context {
       desc: f.desc,
       evidence: trim(f.evidence || '', 1500),
       fix: f.fix || '',
-      status: 'open'
+      status: 'open',
+      ...(f.cves ? { cves: f.cves, component: f.component } : {})
     });
   }
 }
@@ -157,6 +178,16 @@ async function checkPorts(ctx, set) {
   );
   open.sort((a, b) => a - b);
   ctx.openPorts = open;
+  const banners = {};
+  await Promise.all(
+    open.filter((p) => BANNER_PORTS.includes(p)).map(async (p) => {
+      ctx.counter.n++;
+      const { line, comps: found } = comps.parseBanner(p, await comps.grabBanner(ctx.ip, p));
+      if (line) banners[p] = line;
+      for (const c of found) ctx.addComponent({ ...c, source: `${p}/tcp banner`, raw: line });
+    })
+  );
+  for (const p of open) ctx.services.push({ port: p, proto: 'tcp', service: (PORT_INFO[p] || ['?'])[0], banner: banners[p] || '' });
   ctx.add({
     key: 'ports:summary',
     check: 'ports',
@@ -164,7 +195,7 @@ async function checkPorts(ctx, set) {
     title: `المنافذ المفتوحة (${open.length} من ${list.length} منفذاً تم فحصه)`,
     location: ctx.ip,
     desc: open.length ? 'قائمة المنافذ التي استجابت لاتصال TCP. راجع ضرورة كشف كل خدمة للإنترنت.' : 'لم يستجب أي منفذ من القائمة المفحوصة.',
-    evidence: open.map((p) => `${p}/tcp  open  ${(PORT_INFO[p] || ['غير معروف'])[0]}`).join('\n') || 'no open ports',
+    evidence: open.map((p) => `${p}/tcp  open  ${(PORT_INFO[p] || ['غير معروف'])[0]}${banners[p] ? '  — ' + banners[p] : ''}`).join('\n') || 'no open ports',
     fix: 'أغلق كل منفذ لا تحتاجه، وقيّد الوصول إلى الخدمات الإدارية عبر جدار حماية أو VPN.'
   });
   for (const p of open) {
@@ -464,6 +495,7 @@ function redact(s) {
 async function checkComponents(ctx) {
   const res = await loadMain(ctx);
   if (!res) return;
+  for (const c of comps.fromHttp(res)) ctx.addComponent(c);
   const h = res.headers;
   const loc = res.url;
   const banners = [];
@@ -560,6 +592,150 @@ async function checkDns(ctx) {
   }
 }
 
+
+/* ------------------------- كشف IP ومعلومات الاستضافة ------------------------- */
+
+async function checkIntel(ctx) {
+  const res = await loadMain(ctx).catch(() => null);
+  const intel = await ipIntel(ctx.host, { primaryIp: ctx.ip, headers: res ? res.headers : {} });
+  ctx.intel = intel;
+  ctx.counter.n += intel.ips.length * 3;
+  const lines = intel.ips.map((x) => {
+    const a = x.asn ? `AS${x.asn.asn} ${x.asn.name}` : '';
+    const o = x.rdap ? [x.rdap.org || x.rdap.name, x.rdap.country, x.rdap.cidr].filter(Boolean).join(' · ') : '';
+    return `${x.ip.padEnd(16)} IPv${x.version}  PTR=${x.ptr.join(',') || '-'}  ${a}  ${o}`;
+  });
+  ctx.add({
+    key: 'intel:ips',
+    check: 'intel',
+    sev: 'i',
+    title: `عناوين IP للهدف (${intel.ips.length})${intel.cdn ? ' — خلف ' + intel.cdn.name : ''}`,
+    location: ctx.host,
+    desc:
+      (intel.cdn
+        ? `الموقع يعمل خلف ${intel.cdn.name}؛ العناوين الظاهرة تخص مزوّد الحماية/التوزيع وليس الخادم الأصلي. `
+        : 'العناوين التي يُحل إليها النطاق مع مالك الشبكة ورقم ASN. ') + 'التفاصيل الكاملة في بطاقة «معلومات IP» أعلى التقرير.',
+    evidence: lines.join('\n'),
+    fix: intel.cdn ? 'تأكد أن الخادم الأصلي لا يقبل اتصالات إلا من نطاقات مزوّد CDN حتى لا يمكن تجاوز الحماية.' : ''
+  });
+  if (!intel.cdn && !ctx.isIp && res) {
+    ctx.add({
+      key: 'intel:nowaf',
+      check: 'intel',
+      sev: 'l',
+      title: 'لا يوجد جدار حماية تطبيقات (WAF/CDN) ظاهر',
+      location: ctx.host,
+      cwe: 'CWE-693',
+      desc: 'الخادم الأصلي مكشوف مباشرة للإنترنت دون طبقة حماية من هجمات الحرمان من الخدمة وحركة البوتات.',
+      evidence: lines.join('\n'),
+      fix: 'فكّر في وضع الموقع خلف خدمة CDN/WAF (مثل Cloudflare أو AWS WAF) وقيّد الوصول المباشر للخادم.'
+    });
+  }
+}
+
+/* ------------------------------- Nmap ------------------------------- */
+
+async function checkNmap(ctx) {
+  const r = await comps.runNmap(ctx.ip, { gentle: ctx.gentle, full: ctx.scan.type === 'net' });
+  ctx.counter.n += 200;
+  ctx.add({
+    key: 'nmap:summary',
+    check: 'nmap',
+    sev: 'i',
+    title: `نتائج Nmap ${r.version} (${r.ports.length} منفذ مفتوح)`,
+    location: ctx.ip,
+    desc: 'اكتشاف الخدمات وإصداراتها باستخدام Nmap (-sV).',
+    evidence: r.args + '\n\n' + r.ports.map((p) => `${String(p.port + '/' + p.proto).padEnd(10)} ${p.service.padEnd(14)} ${[p.product, p.version, p.extra].filter(Boolean).join(' ')}`).join('\n')
+  });
+  for (const p of r.ports) {
+    ctx.services.push({ port: p.port, proto: p.proto, service: p.service, banner: [p.product, p.version, p.extra].filter(Boolean).join(' '), nmap: true });
+    for (const cpe of p.cpes) {
+      const c = comps.compFromCpe(cpe, p.product);
+      if (c && /\d/.test(c.version)) ctx.addComponent({ ...c, source: `${p.port}/${p.proto} (nmap)`, raw: `${p.product} ${p.version}` });
+    }
+    const info = PORT_INFO[p.port];
+    if (info && info[1] !== 'i' && info[2]) {
+      ctx.add({
+        key: 'ports:' + p.port,
+        check: 'nmap',
+        sev: info[1],
+        title: `خدمة ${p.product || info[0]} مكشوفة على المنفذ ${p.port}`,
+        location: `${ctx.ip}:${p.port}/${p.proto}`,
+        cwe: 'CWE-284',
+        desc: info[2],
+        evidence: `nmap: ${p.port}/${p.proto} open ${p.service} ${p.product} ${p.version}`,
+        fix: 'إن لم تكن الخدمة مطلوبة للعامة: أغلق المنفذ أو قيّده بقائمة عناوين مسموح بها، وضعها خلف VPN.'
+      });
+    }
+  }
+}
+
+/* ------------------------- قاعدة الثغرات المعروفة ------------------------- */
+
+const SEV_FROM_CVSS = (s) => (s >= 9 ? 'c' : s >= 7 ? 'h' : s >= 4 ? 'm' : 'l');
+const PCT = (x) => (x == null ? '—' : (x * 100).toFixed(x < 0.1 ? 2 : 1) + '%');
+
+async function checkCve(ctx) {
+  // تأكد من جمع المكونات من صفحة الويب حتى لو لم يُختر فحص المكونات
+  const res = await loadMain(ctx).catch(() => null);
+  if (res) for (const c of comps.fromHttp(res)) ctx.addComponent(c);
+  if (!ctx.components.length) {
+    ctx.add({ key: 'cve:none', check: 'cve', sev: 'i', title: 'لم تُكتشف إصدارات برمجيات قابلة للمطابقة', location: ctx.host,
+      desc: 'لم يكشف الهدف أرقام إصدارات مكوناته (وهذا جيد أمنياً)، لذا لا يمكن مطابقتها مع قاعدة الثغرات. شغّل فحص المنافذ أو Nmap لاكتشاف المزيد.' });
+    return;
+  }
+  for (const comp of ctx.components) {
+    const label = comp.label || (vulndb.PRODUCTS[comp.product] || {}).label || comp.product;
+    let r;
+    try {
+      r = await vulndb.lookup(comp);
+    } catch (e) {
+      ctx.add({ key: 'cve:err:' + comp.product, check: 'cve', sev: 'i', title: `تعذّر الاستعلام عن ثغرات ${label} ${comp.version}`, location: comp.source,
+        desc: 'تعذّر الاتصال بقاعدة بيانات NVD. تحقق من اتصال الخادم بالإنترنت، أو أضف NVD_API_KEY لرفع حد الطلبات.', evidence: String(e.message) });
+      continue;
+    }
+    if (r.skipped) continue;
+    ctx.counter.n++;
+    if (!r.cves.length) {
+      ctx.add({ key: 'cve:clean:' + comp.product, check: 'cve', sev: 'i', title: `لا ثغرات معروفة مسجّلة لـ ${label} ${comp.version}`, location: comp.source,
+        desc: 'لم تُرجع قاعدة NVD أي ثغرة مطابقة لهذا الإصدار.', evidence: `CPE: ${r.cpe}` });
+      continue;
+    }
+    const cves = r.cves;
+    const max = Math.max(...cves.map((c) => c.cvss || 0));
+    const kev = cves.filter((c) => c.kev);
+    const bySev = { c: 0, h: 0, m: 0, l: 0 };
+    for (const c of cves) bySev[SEV_FROM_CVSS(c.cvss || 0)]++;
+    const topEpss = cves.filter((c) => c.epss != null).sort((a, b) => b.epss - a.epss)[0];
+    const cweCount = {};
+    for (const c of cves) if (c.cwe) cweCount[c.cwe] = (cweCount[c.cwe] || 0) + 1;
+    const topCwe = Object.entries(cweCount).sort((a, b) => b[1] - a[1])[0];
+    const sev = kev.length ? 'c' : SEV_FROM_CVSS(max);
+    ctx.add({
+      key: 'cve:' + (comp.cpe || comp.product),
+      check: 'cve',
+      sev,
+      title: `${cves.length} ثغرة معروفة في ${label} ${comp.version}${kev.length ? ` — ${kev.length} منها مستغلة فعلياً` : ''}`,
+      location: `${comp.source || ''}${comp.raw ? ' · ' + comp.raw : ''}`,
+      cwe: topCwe ? topCwe[0] : 'CWE-1104',
+      cvss: max,
+      desc:
+        `الإصدار ${comp.version} من ${label} تطابقه ${cves.length} ثغرة في قاعدة NVD: ${bySev.c} حرجة، ${bySev.h} عالية، ${bySev.m} متوسطة، ${bySev.l} منخفضة. ` +
+        (kev.length ? `${kev.length} منها مدرجة في قائمة CISA للثغرات المستغلة فعلياً في الهجمات${kev.some((c) => c.kev.ransomware) ? '، وبعضها استُخدم في هجمات فدية' : ''}. ` : '') +
+        (topEpss ? `أعلى احتمال استغلال (EPSS) هو ${PCT(topEpss.epss)} للثغرة ${topEpss.id}. ` : '') +
+        'ملاحظة: المطابقة مبنية على رقم الإصدار المعلن، وقد تكون بعض التوزيعات (مثل Ubuntu وRHEL) طبّقت الترقيعات دون تغيير رقم الإصدار.',
+      evidence:
+        `CPE: ${r.cpe}\n\n` +
+        cves.slice(0, 15).map((c) => `${c.id.padEnd(16)} CVSS ${String(c.cvss ?? '-').padEnd(4)} EPSS ${PCT(c.epss).padEnd(7)}${c.kev ? ' KEV' : ''}`).join('\n') +
+        (cves.length > 15 ? `\n… و ${cves.length - 15} ثغرة أخرى` : '') +
+        (r.notes.length ? '\n\n' + r.notes.join('\n') : ''),
+      fix: `حدّث ${label} إلى أحدث إصدار مستقر مدعوم من المصدر الرسمي أو مدير حزم نظامك، وابدأ بالثغرات المستغلة فعلياً (KEV) ثم الأعلى في CVSS وEPSS. بعد التحديث أخفِ رقم الإصدار من الاستجابات.`,
+      cves: cves.slice(0, 200),
+      component: { ...comp, label }
+    });
+  }
+}
+
 /* ---------------------------------- التشغيل ---------------------------------- */
 
 const RUNNERS = {
@@ -568,9 +744,12 @@ const RUNNERS = {
   headers: checkHeaders,
   web: checkWeb,
   components: checkComponents,
-  dns: checkDns
+  dns: checkDns,
+  intel: checkIntel,
+  nmap: checkNmap,
+  cve: checkCve
 };
-const ORDER = ['ports', 'tls', 'headers', 'web', 'components', 'dns'];
+const ORDER = ['intel', 'ports', 'nmap', 'tls', 'headers', 'web', 'components', 'cve', 'dns'];
 
 function scoreOf(findings) {
   const w = { c: 25, h: 10, m: 4, l: 1, i: 0 };
@@ -594,7 +773,7 @@ async function runScan(scan, resolved, onProgress) {
   }
   const rank = { c: 0, h: 1, m: 2, l: 3, i: 4 };
   ctx.findings.sort((a, b) => rank[a.sev] - rank[b.sev] || b.cvss - a.cvss);
-  return { findings: ctx.findings, requests: ctx.counter.n, ip: ctx.ip };
+  return { findings: ctx.findings, requests: ctx.counter.n, ip: ctx.ip, intel: ctx.intel, components: ctx.components, services: ctx.services };
 }
 
-module.exports = { runScan, scoreOf, SCAN_TYPES, CHECKS };
+module.exports = { runScan, scoreOf, SCAN_TYPES, CHECKS, ORDER };

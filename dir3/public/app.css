@@ -292,6 +292,16 @@ pre.evidence {
 .asset-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .asset-top b { font-family: var(--mono); font-size: 15px; direction: ltr; overflow-wrap: anywhere; }
 
+.check-row.off { opacity: .55; cursor: not-allowed; }
+.cve-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 640px; overflow-y: auto; }
+.cve-list details { background: var(--inset); border: 1px solid var(--line); border-radius: 10px; }
+.cve-list summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; min-height: 44px; list-style: none; }
+.cve-list summary::-webkit-details-marker { display: none; }
+.cve-list details[open] summary { border-bottom: 1px solid var(--line); }
+.cve-epss { margin-inline-start: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.cve-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.cve-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; }
+@media print { .cve-list { max-height: none; } }
 #view { display: flex; flex-direction: column; gap: 24px; }
 
 /* ---------- عام ---------- */
