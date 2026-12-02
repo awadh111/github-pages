@@ -3,6 +3,7 @@
 pub mod db;
 pub mod error;
 pub mod logging;
+pub mod persistence;
 pub mod platform;
 pub mod protection;
 pub mod quarantine;

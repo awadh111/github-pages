@@ -11,7 +11,7 @@ use crate::scanner::{Finding, Severity};
 const MIGRATION_V1: &str = r#"
 CREATE TABLE scans (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('quick','full','custom')),
+  kind TEXT NOT NULL CHECK (kind IN ('quick','full','custom','persistence','audit')),
   root_path TEXT,
   started_at INTEGER NOT NULL,
   finished_at INTEGER,
@@ -217,6 +217,10 @@ impl Db {
 
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
     }
 }
 
