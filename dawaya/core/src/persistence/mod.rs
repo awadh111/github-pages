@@ -89,10 +89,6 @@ pub(crate) fn evaluate(entry: RawEntry, lookup: &dyn Fn(&str) -> Option<String>,
         _ => SignatureInfo::unknown(),
     };
 
-    if info.state == SignatureState::Valid && is_microsoft_publisher(info.publisher.as_deref()) {
-        return None;
-    }
-
     let facts = PersistenceFacts {
         executable: executable.as_deref(),
         exists,
@@ -101,6 +97,12 @@ pub(crate) fn evaluate(entry: RawEntry, lookup: &dyn Fn(&str) -> Option<String>,
         arguments: &arguments,
     };
     let assessment = assess(&facts);
+    // عنصر Microsoft موقّع يُستبعد فقط إذا لم تظهر فيه أي مؤشرات. وإلا يُعرض، لأن
+    // الثنائيات الموقّعة (مثل powershell وmshta) تُستغل كثيراً في التنفيذ الخفي.
+    let microsoft = info.state == SignatureState::Valid && is_microsoft_publisher(info.publisher.as_deref());
+    if microsoft && assessment.score == 0 {
+        return None;
+    }
     Some(PersistenceItem {
         kind: entry.kind,
         location: entry.location,
@@ -220,6 +222,23 @@ mod tests {
         let item = evaluate(entry, &no_env, &unsigned).unwrap();
         assert_eq!(item.signature, SignatureState::Unknown, "لا فحص توقيع لملف غير موجود");
         assert!(item.score >= 30);
+    }
+
+    #[test]
+    fn microsoft_signed_binary_with_hidden_encoded_args_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("powershell.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        let entry = RawEntry {
+            kind: PersistenceKind::Run,
+            location: "HKCU\\Run".into(),
+            name: "Helper".into(),
+            command: format!("\"{}\" -w hidden -EncodedCommand AAAA", exe.display()),
+            explicit_executable: None,
+        };
+        let item = evaluate(entry, &no_env, &microsoft).expect("يجب ألا يُستبعد عنصر فيه مؤشرات");
+        assert!(item.score >= 40);
+        assert_ne!(item.severity, crate::scanner::Severity::Safe);
     }
 
     #[test]

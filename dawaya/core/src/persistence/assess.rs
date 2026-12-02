@@ -29,8 +29,11 @@ pub struct PersistenceFacts<'a> {
     pub arguments: &'a str,
 }
 
+/// أسماء الناشر الرسمية لـ Microsoft كما يعرضها ويندوز. مطابقة تامة، لا بالبادئة.
+const MICROSOFT_PUBLISHERS: &[&str] = &["Microsoft Corporation", "Microsoft Windows", "Microsoft Windows Publisher"];
+
 pub fn is_microsoft_publisher(publisher: Option<&str>) -> bool {
-    publisher.is_some_and(|p| p.to_ascii_lowercase().starts_with("microsoft"))
+    publisher.is_some_and(|p| MICROSOFT_PUBLISHERS.iter().any(|known| p.eq_ignore_ascii_case(known)))
 }
 
 fn runs_from_user_writable_location(path: &Path) -> bool {
@@ -120,6 +123,7 @@ mod tests {
     fn microsoft_publisher_detection() {
         assert!(is_microsoft_publisher(Some("Microsoft Windows")));
         assert!(!is_microsoft_publisher(Some("Acme Corp")));
+        assert!(!is_microsoft_publisher(Some("Microsoft Corp Evil Ltd")));
         assert!(!is_microsoft_publisher(None));
     }
 }
