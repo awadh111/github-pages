@@ -171,9 +171,31 @@ pub fn assess(facts: &FileFacts<'_>) -> Assessment {
     Assessment { score, severity: severity_for_score(score), reasons }
 }
 
+/// يرفع التقييم عند فشل الفحص الجزئي: لا يُعاد الملف «آمناً» لمجرد أن أحد المحركات فشل.
+pub fn mark_incomplete(assessment: &mut Assessment, reason: &str) {
+    assessment.reasons.push(format!("الفحص غير مكتمل: {reason}"));
+    assessment.score = assessment.score.max(WARNING_THRESHOLD);
+    assessment.severity = severity_for_score(assessment.score);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_scan_is_never_reported_safe() {
+        let mut a = Assessment { score: 0, severity: Severity::Safe, reasons: vec![] };
+        mark_incomplete(&mut a, "timeout");
+        assert_eq!(a.severity, Severity::Warning);
+        assert!(a.reasons[0].contains("timeout"));
+    }
+
+    #[test]
+    fn incomplete_scan_keeps_higher_danger() {
+        let mut a = Assessment { score: 100, severity: Severity::Danger, reasons: vec![] };
+        mark_incomplete(&mut a, "timeout");
+        assert_eq!(a.severity, Severity::Danger);
+    }
 
     fn facts<'a>(path: &'a Path, hits: &'a [YaraHit]) -> FileFacts<'a> {
         FileFacts {

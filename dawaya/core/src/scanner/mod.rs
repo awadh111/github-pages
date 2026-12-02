@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::error::{DawayaError, Result};
 use crate::platform::signature::{SignatureState, check_signature};
-use crate::protection::is_protected;
+use crate::protection::{self, is_protected};
 use control::ScanControl;
 use hash::sha256_hex;
 use heuristics::{FileFacts, assess, is_pe, shannon_entropy};
@@ -121,11 +121,11 @@ struct WorkerResult {
     errors: u64,
 }
 
-fn process_file(
+fn process_file<'e>(
     path: &Path,
     max_file_size: u64,
-    ctx: &ScanContext<'_>,
-    yara: &mut Option<yara_x::Scanner<'_>>,
+    ctx: &ScanContext<'e>,
+    yara: &mut Option<yara_x::Scanner<'e>>,
 ) -> Result<Outcome> {
     let size = std::fs::metadata(path).map_err(|e| DawayaError::io(path, e))?.len();
     if size > max_file_size {
@@ -137,13 +137,10 @@ fn process_file(
     let hash_hit = ctx.blocklist.contains(&sha256);
     let entropy = shannon_entropy(&data);
     let pe = is_pe(&data);
-    let yara_hits = match yara.as_mut() {
-        Some(scanner) => scan_bytes(scanner, &data)?,
-        None => Vec::new(),
-    };
+    let (yara_hits, yara_error) = run_yara(yara, ctx.yara, &data);
     let signature = if pe { check_signature(path) } else { SignatureState::Unknown };
 
-    let assessment = assess(&FileFacts {
+    let mut assessment = assess(&FileFacts {
         path,
         size,
         entropy,
@@ -152,6 +149,10 @@ fn process_file(
         hash_hit,
         yara_hits: &yara_hits,
     });
+    if let Some(err) = yara_error {
+        // فشل YARA لا يُسقط الملف: نحتفظ بنتيجة البصمة والتحليل السلوكي ونرفع الحد الأدنى إلى تحذير.
+        heuristics::mark_incomplete(&mut assessment, &err);
+    }
 
     if assessment.severity == Severity::Safe {
         return Ok(Outcome::Clean);
@@ -163,8 +164,31 @@ fn process_file(
         severity: assessment.severity,
         score: assessment.score,
         reasons: assessment.reasons,
-        can_quarantine: !is_protected(path, ctx.protected_roots),
+        // فشل الحل يعني عدم القدرة على إثبات أن المسار غير محمي: نُغلق الباب.
+        can_quarantine: protection::resolve(path)
+            .map(|real| !is_protected(&real, ctx.protected_roots))
+            .unwrap_or(false),
     }))
+}
+
+/// يشغّل YARA مع عزل أي خطأ أو panic. يعيد النتائج وسبب الفشل إن وقع.
+fn run_yara<'e>(
+    yara: &mut Option<yara_x::Scanner<'e>>,
+    engine: Option<&'e YaraEngine>,
+    data: &[u8],
+) -> (Vec<heuristics::YaraHit>, Option<String>) {
+    let Some(scanner) = yara.as_mut() else {
+        return (Vec::new(), None);
+    };
+    match catch_unwind(AssertUnwindSafe(|| scan_bytes(scanner, data))) {
+        Ok(Ok(hits)) => (hits, None),
+        Ok(Err(err)) => (Vec::new(), Some(err.to_string())),
+        Err(_) => {
+            // الماسح قد يكون في حالة غير موثوقة بعد panic: نعيد إنشاءه.
+            *yara = engine.map(|e| new_scanner(e.rules()));
+            (Vec::new(), Some("انهيار داخلي في محرك YARA".to_string()))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 use crate::db::Db;
 use crate::error::{DawayaError, Result};
-use crate::protection::is_protected;
+use crate::protection::{self, is_protected};
 use key::{VaultKey, random_fill};
 pub use store::{QuarantineRecord, QuarantineState};
 
@@ -96,12 +96,18 @@ impl Vault {
         confirmed: bool,
     ) -> Result<QuarantineRecord> {
         require_confirmation(confirmed, "الحجر")?;
+        let link_meta = fs::symlink_metadata(original).map_err(|e| DawayaError::io(original, e))?;
+        if link_meta.file_type().is_symlink() {
+            return Err(DawayaError::Other("الروابط الرمزية لا تُحجر".into()));
+        }
+        // الفحص والعمليات كلها على المسار الفعلي بعد الحل، لا على النص الخام.
+        let original = protection::resolve(original)?;
+        let original = original.as_path();
         if is_protected(original, &self.protected_roots) {
             return Err(DawayaError::Protected(original.to_path_buf()));
         }
-        let link_meta = fs::symlink_metadata(original).map_err(|e| DawayaError::io(original, e))?;
-        if !link_meta.is_file() {
-            return Err(DawayaError::Other("العنصر ليس ملفاً عادياً (قد يكون مجلداً أو رابطاً)".into()));
+        if !fs::metadata(original).map_err(|e| DawayaError::io(original, e))?.is_file() {
+            return Err(DawayaError::Other("العنصر ليس ملفاً عادياً (قد يكون مجلداً)".into()));
         }
         let before = FileStamp::of(original)?;
 
@@ -201,9 +207,10 @@ impl Vault {
     ) -> Result<PathBuf> {
         require_confirmation(confirmed, "الاستعادة")?;
         let record = self.load_active(db, id)?;
-        let target = destination
+        let raw_target = destination
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from(&record.original_path));
+        let target = protection::resolve(&raw_target)?;
 
         if is_protected(&target, &self.protected_roots) {
             return Err(DawayaError::Protected(target));
@@ -372,6 +379,26 @@ mod tests {
         let err = vault.quarantine(&db, &f, None, true).unwrap_err();
         assert!(matches!(err, DawayaError::Protected(_)));
         assert!(f.exists());
+    }
+
+    #[test]
+    fn dotdot_path_into_protected_dir_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(dir.path()).unwrap();
+        let protected_dir = base.join("protected");
+        let work = base.join("downloads");
+        fs::create_dir_all(&protected_dir).unwrap();
+        fs::create_dir_all(&work).unwrap();
+        let f = protected_dir.join("sys.dll");
+        fs::write(&f, b"x").unwrap();
+        let roots = vec![crate::protection::normalize(&protected_dir.to_string_lossy())];
+        let vault = Vault::new(base.join("vault"), VaultKey::from_bytes([4u8; 32]), roots).unwrap();
+        let db = Db::open_in_memory().unwrap();
+
+        let sneaky = work.join("..").join("protected").join("sys.dll");
+        let err = vault.quarantine(&db, &sneaky, None, true).unwrap_err();
+        assert!(matches!(err, DawayaError::Protected(_)));
+        assert!(f.exists(), "الملف المحمي يجب ألا يُمس عبر المسار الملتف");
     }
 
     #[test]
