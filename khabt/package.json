@@ -1,0 +1,20 @@
+{
+  "name": "khabt",
+  "version": "3.0.0",
+  "description": "خبت — منصة ذكاء اصطناعي عربية تعمل على جهازك، مع فحص الفيروسات وتنظيف الجهاز",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "khabt": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js --open",
+    "serve": "node server.js",
+    "test": "node test/run.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT",
+  "private": true
+}

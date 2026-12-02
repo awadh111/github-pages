@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/windows/stage/
+build/windows/Khabt.exe
+build/windows/*.exe
+*.tmp
+.DS_Store

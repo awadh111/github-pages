@@ -1,0 +1,78 @@
+/* خبت — رموز التصميم: الألوان والمسافات والأنصاف. الوضع الداكن يُفعَّل تلقائياً حسب النظام أو يدوياً بـ data-theme. */
+:root {
+  --bg: #f6f2ec;
+  --surface: #ffffff;
+  --surface-2: #fbf8f3;
+  --surface-3: #f1ebe2;
+  --text: #1f1b16;
+  --muted: #7a6f63;
+  --line: #e7dfd3;
+  --accent: #b5651d;
+  --accent-strong: #97501a;
+  --accent-soft: #f6e6d6;
+  --accent-ink: #ffffff;
+  --success: #2f8f5b;
+  --success-soft: #e2f3ea;
+  --warn: #b7770d;
+  --warn-soft: #fbefd6;
+  --danger: #c23b30;
+  --danger-soft: #fbe5e2;
+  --info: #2f6fb0;
+  --info-soft: #e3eef9;
+  --shadow: 0 1px 2px rgb(40 25 10 / 0.06), 0 8px 24px rgb(40 25 10 / 0.06);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --gap: 16px;
+  --sidebar-w: 280px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14110e;
+    --surface: #1d1915;
+    --surface-2: #211c17;
+    --surface-3: #2a241e;
+    --text: #f3ede4;
+    --muted: #a89d90;
+    --line: #353028;
+    --accent: #e08a45;
+    --accent-strong: #f0a062;
+    --accent-soft: #3a2a1b;
+    --accent-ink: #1a1410;
+    --success: #53c08a;
+    --success-soft: #173325;
+    --warn: #e5a93c;
+    --warn-soft: #3a2e12;
+    --danger: #f0786d;
+    --danger-soft: #3d1d1a;
+    --info: #6fa8e6;
+    --info-soft: #172a3d;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.3);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #14110e;
+  --surface: #1d1915;
+  --surface-2: #211c17;
+  --surface-3: #2a241e;
+  --text: #f3ede4;
+  --muted: #a89d90;
+  --line: #353028;
+  --accent: #e08a45;
+  --accent-strong: #f0a062;
+  --accent-soft: #3a2a1b;
+  --accent-ink: #1a1410;
+  --success: #53c08a;
+  --success-soft: #173325;
+  --warn: #e5a93c;
+  --warn-soft: #3a2e12;
+  --danger: #f0786d;
+  --danger-soft: #3d1d1a;
+  --info: #6fa8e6;
+  --info-soft: #172a3d;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
+}
