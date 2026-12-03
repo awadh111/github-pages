@@ -8,5 +8,6 @@ pub mod platform;
 pub mod protection;
 pub mod quarantine;
 pub mod scanner;
+pub mod security_audit;
 
 pub use error::{DawayaError, Result};
