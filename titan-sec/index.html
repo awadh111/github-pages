@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TITAN SEC — الدويا</title>
+<style>
+  :root{
+    --emerald:#00A884; --turq:#00BFA5; --white:#FFFFFF; --light:#F4F7F6;
+    --dark:#152A26; --red:#DC3545; --orange:#F59E0B;
+    --bg:#F4F7F6; --panel:#FFFFFF; --text:#152A26; --muted:#5b6f6a; --line:#dfe7e4;
+    --side:#0f2420; --side-text:#e8f5f1; --side-active:#00A884;
+  }
+  [data-theme="dark"]{
+    --bg:#0c1917; --panel:#132824; --text:#e8f5f1; --muted:#9fb7b0; --line:#1f3a34;
+    --side:#081311; --side-text:#e8f5f1; --side-active:#00A884;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",Arial,sans-serif;
+       background:var(--bg);color:var(--text);transition:background .25s,color .25s}
+  [dir="ltr"] body, body[dir="ltr"]{font-family:"Segoe UI",Roboto,Arial,sans-serif}
+  .app{display:grid;grid-template-columns:1fr 240px;height:100vh;min-height:620px}
+  .main{display:flex;flex-direction:column;min-width:0;position:relative}
+  .hero{flex:1;display:grid;grid-template-columns:320px 1fr;gap:16px;padding:24px 28px 12px;
+        background:linear-gradient(120deg,var(--panel) 0%,var(--bg) 70%)}
+  .titlebar{display:flex;gap:8px;align-items:center;padding:10px 14px;justify-content:flex-start}
+  .winbtn{width:30px;height:24px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:6px;font-size:14px}
+  .winbtn:hover{background:var(--line)}
+  .shield-wrap{display:flex;align-items:center;justify-content:center}
+  .status-title{font-size:34px;font-weight:800;margin:6px 0 4px;color:var(--emerald)}
+  .status-sub{color:var(--muted);font-size:16px;margin:0 0 18px}
+  .scan-btn{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:520px;
+            height:58px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-size:18px;font-weight:700;
+            background:linear-gradient(90deg,#0a6e5a,var(--emerald));box-shadow:0 6px 18px rgba(0,168,132,.25);padding:0 18px}
+  .scan-btn:hover{filter:brightness(1.06)}
+  .scan-btn:focus-visible,button:focus-visible,.nav-item:focus-visible{outline:3px solid var(--turq);outline-offset:2px}
+  .scan-btn .caret{border-inline-start:1px solid rgba(255,255,255,.35);padding-inline-start:14px;font-size:14px}
+  .scan-menu{position:absolute;margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+             box-shadow:0 10px 30px rgba(0,0,0,.15);display:none;min-width:260px;z-index:5;overflow:hidden}
+  .scan-menu.open{display:block}
+  .scan-menu button{display:block;width:100%;text-align:start;padding:12px 14px;border:0;background:none;color:var(--text);cursor:pointer;font-size:15px}
+  .scan-menu button:hover{background:var(--light)}
+  [data-theme="dark"] .scan-menu button:hover{background:var(--line)}
+  .mode-badge{display:inline-block;margin-top:14px;padding:6px 12px;border-radius:999px;font-size:13px;
+              background:rgba(245,158,11,.14);color:var(--orange);border:1px solid rgba(245,158,11,.4)}
+  .progress{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:14px;max-width:520px;display:none}
+  .progress.on{display:block}
+  .progress > div{height:100%;width:0;background:linear-gradient(90deg,var(--turq),var(--emerald));transition:width .3s}
+  .progress-text{font-size:14px;color:var(--muted);margin-top:8px;min-height:20px}
+  .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:6px 28px 12px}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;font-weight:600}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+  .dot.ok{background:var(--emerald)} .dot.warn{background:var(--orange)} .dot.bad{background:var(--red)}
+  .tools{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:6px 28px 20px}
+  .tool{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 14px;text-align:center;
+        cursor:pointer;transition:transform .15s,box-shadow .15s;color:var(--text);font:inherit}
+  .tool:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.08)}
+  .tool .ico{width:44px;height:44px;margin:0 auto 10px;color:var(--emerald)}
+  .tool b{display:block;font-size:16px;margin-bottom:4px}
+  .tool small{color:var(--muted);font-size:13px}
+  .footer{display:flex;align-items:center;gap:14px;padding:12px 28px;border-top:1px solid var(--line);background:var(--panel);font-size:14px;color:var(--muted)}
+  .footer .sep{width:1px;height:18px;background:var(--line)}
+  .footer .ok{color:var(--emerald);font-weight:700}
+  .spacer{flex:1}
+  .side{background:var(--side);color:var(--side-text);display:flex;flex-direction:column;padding:18px 12px}
+  .brand{display:flex;align-items:center;gap:10px;padding:6px 8px 18px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:12px}
+  .brand .t{font-size:20px;font-weight:800;letter-spacing:.5px}
+  .brand .t span{color:var(--turq)}
+  .brand .s{font-size:11px;opacity:.75;margin-top:2px}
+  .nav-item{display:flex;align-items:center;gap:12px;padding:12px 12px;border-radius:10px;cursor:pointer;border:0;background:none;
+            color:var(--side-text);font:inherit;font-size:15px;width:100%;text-align:start}
+  .nav-item:hover{background:rgba(255,255,255,.06)}
+  .nav-item.active{background:var(--side-active);color:#fff;font-weight:700}
+  .nav-item svg{width:20px;height:20px;flex:none}
+  .side-foot{margin-top:auto;display:flex;gap:8px;padding:8px}
+  .toggle{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:transparent;color:var(--side-text);cursor:pointer;font:inherit;font-size:13px}
+  .toggle:hover{background:rgba(255,255,255,.06)}
+  .view{display:none;padding:24px 28px;overflow:auto;flex:1}
+  .view.active{display:block}
+  .view h2{margin:0 0 6px;font-size:24px} .view p.lead{color:var(--muted);margin:0 0 18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+  .card h3{margin:0 0 10px;font-size:17px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:start}
+  th{color:var(--muted);font-weight:600}
+  .sev{padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .sev.crit{background:rgba(220,53,69,.15);color:var(--red)}
+  .sev.med{background:rgba(245,158,11,.15);color:var(--orange)}
+  .sev.low{background:rgba(0,168,132,.15);color:var(--emerald)}
+  .na{color:var(--muted);font-style:italic}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;z-index:20}
+  .modal-bg.open{display:flex}
+  .modal{background:var(--panel);border-radius:14px;padding:22px;max-width:460px;width:90%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+  .modal h3{margin:0 0 8px} .modal p{color:var(--muted);line-height:1.7}
+  .modal .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+  .btn{padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
+  .btn.primary{background:var(--emerald);border-color:var(--emerald);color:#fff;font-weight:700}
+  .toast{position:fixed;bottom:20px;inset-inline-start:20px;background:var(--dark);color:#fff;padding:12px 16px;border-radius:10px;
+         transform:translateY(120px);opacity:0;transition:.3s;z-index:30;max-width:420px}
+  .toast.show{transform:none;opacity:1}
+  @media (max-width:1100px){
+    .hero{grid-template-columns:1fr} .chips{grid-template-columns:repeat(2,1fr)} .tools{grid-template-columns:repeat(3,1fr)}
+  }
+  @media (max-width:760px){
+    .app{grid-template-columns:1fr} .side{order:2;flex-direction:row;overflow-x:auto;padding:8px}
+    .brand,.side-foot{display:none} .nav-item{white-space:nowrap}
+    .tools{grid-template-columns:repeat(2,1fr)}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ============ MAIN ============ -->
+  <main class="main" id="main">
+    <div class="titlebar">
+      <button class="winbtn" title="إغلاق" aria-label="إغلاق">✕</button>
+      <button class="winbtn" title="تكبير" aria-label="تكبير">▢</button>
+      <button class="winbtn" title="تصغير" aria-label="تصغير">—</button>
+    </div>
+
+    <!-- Protection view -->
+    <section class="view active" id="view-home" aria-label="الرئيسية" style="padding:0;display:flex;flex-direction:column;flex:1">
+      <div class="hero">
+        <div class="shield-wrap" aria-hidden="true">
+          <svg width="260" height="300" viewBox="0 0 260 300">
+            <defs>
+              <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7ff0d4"/><stop offset=".5" stop-color="#00BFA5"/><stop offset="1" stop-color="#00805f"/>
+              </linearGradient>
+            </defs>
+            <path d="M130 6 L244 46 L244 150 C244 220 196 262 130 294 C64 262 16 220 16 150 L16 46 Z"
+                  fill="url(#g1)" stroke="#e6fff8" stroke-width="6" opacity=".95"/>
+            <path d="M130 6 L244 46 L244 150 C244 220 196 262 130 294 Z" fill="rgba(0,0,0,.12)"/>
+            <path d="M80 150 L118 188 L186 112" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div style="display:flex;flex-direction:column;justify-content:center;align-items:flex-start;position:relative">
+          <h1 class="status-title" id="statusTitle">جهازك محمي</h1>
+          <p class="status-sub" id="statusSub">لا توجد تهديدات نشطة</p>
+          <p class="status-sub" style="font-size:13px;margin-top:-10px" id="noteSub">
+            حالة “محمي” هنا تعرض الحالة المعروفة فقط. ستظهر الحالة الفعلية بعد تشغيل محرك Windows.
+          </p>
+          <div style="position:relative;width:100%;max-width:520px">
+            <button class="scan-btn" id="scanBtn" aria-haspopup="menu" aria-expanded="false">
+              <span>فحص الجهاز الآن</span><span class="caret">▼</span>
+            </button>
+            <div class="scan-menu" id="scanMenu" role="menu">
+              <button role="menuitem" data-scan="quick">فحص سريع</button>
+              <button role="menuitem" data-scan="full">فحص الجهاز بالكامل</button>
+              <button role="menuitem" data-scan="custom">فحص ملف أو مجلد…</button>
+            </div>
+          </div>
+          <div class="progress" id="progress"><div id="progressBar"></div></div>
+          <div class="progress-text" id="progressText"></div>
+          <span class="mode-badge" id="modeBadge">وضع المعاينة — لا يتم فحص ملفات حقيقية</span>
+        </div>
+      </div>
+
+      <div class="chips" aria-label="حالة الحماية">
+        <div class="chip"><span class="dot warn"></span>الحماية الفورية<span class="spacer"></span><small style="color:var(--muted)">غير متاح</small></div>
+        <div class="chip"><span class="dot warn"></span>حماية الشبكة<span class="spacer"></span><small style="color:var(--muted)">غير متاح</small></div>
+        <div class="chip"><span class="dot warn"></span>أداء الجهاز<span class="spacer"></span><small style="color:var(--muted)">غير متاح</small></div>
+        <div class="chip"><span class="dot warn"></span>التحديثات<span class="spacer"></span><small style="color:var(--muted)">غير متاح</small></div>
+      </div>
+
+      <div class="tools">
+        <button class="tool" data-go="scan"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M9 9l2 2 4-4"/></svg><b>فحص شامل</b><small>فحص الجهاز بالكامل</small></button>
+        <button class="tool" data-go="threats"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 9v4M12 16h.01"/></svg><b>مكافحة التهديدات</b><small>فيروسات، ديدان، برامج ضارة</small></button>
+        <button class="tool" data-go="repair"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 6l4 4-8 8H6v-4z"/><path d="M4 20h16"/></svg><b>إصلاح المشكلات</b><small>معالجة أخطاء النظام</small></button>
+        <button class="tool" data-go="perf"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16a8 8 0 1116 0"/><path d="M12 16l4-5"/></svg><b>تحسين الأداء</b><small>تسريع وتنظيف النظام</small></button>
+        <button class="tool" data-go="tools"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4a4 4 0 00-5 5L4 14l3 3 5-5a4 4 0 005-5l-2 2-2-2z"/></svg><b>أدوات متقدمة</b><small>للمستخدم المتقدم</small></button>
+      </div>
+
+      <div class="footer">
+        <span>الترخيص:</span><span class="ok" id="licState">غير مفعّل</span>
+        <span class="sep"></span>
+        <span>آخر تحديث لقواعد التهديدات: <span id="lastUpdate" class="na">غير متاح</span></span>
+        <span class="spacer"></span>
+        <span id="osInfo">Windows 11 Pro</span>
+      </div>
+    </section>
+
+    <!-- Other views (real data sources not yet connected: shown honestly) -->
+    <section class="view" id="view-scan" aria-label="فحص الجهاز">
+      <h2>فحص الجهاز</h2><p class="lead">اختر نوع الفحص. في هذه النسخة يعمل الفحص على ملفات محددة فقط عبر محرك Python.</p>
+      <div class="card"><h3>نتائج آخر فحص</h3><p class="na">لم يتم إجراء فحص حقيقي بعد.</p></div>
+    </section>
+    <section class="view" id="view-threats" aria-label="مكافحة التهديدات">
+      <h2>مكافحة التهديدات</h2><p class="lead">التهديد المؤكد يختلف عن الاشتباه، والنتيجة غير المتاحة تُعرض كما هي.</p>
+      <div class="card"><table><thead><tr><th>الملف</th><th>النوع</th><th>الدرجة</th><th>الحالة</th></tr></thead>
+        <tbody><tr><td colspan="4" class="na">لا توجد نتائج لعرضها.</td></tr></tbody></table></div>
+    </section>
+    <section class="view" id="view-repair" aria-label="إصلاح المشكلات">
+      <h2>إصلاح المشكلات</h2><p class="lead">كل إجراء يعرض المشكلة والدليل وطريقة الإصلاح وإمكانية التراجع قبل التنفيذ.</p>
+      <div class="card"><p class="na">لم يتم فحص النظام بعد.</p>
+        <button class="btn primary" id="repairBtn">إصلاح المشكلات المحددة</button></div>
+    </section>
+    <section class="view" id="view-perf" aria-label="تحسين الأداء"><h2>تحسين الأداء</h2><p class="lead">قياسات الأداء الفعلية تتطلب محرك Windows (غير متاح في هذه النسخة).</p></section>
+    <section class="view" id="view-tools" aria-label="أدوات متقدمة"><h2>أدوات متقدمة</h2><p class="lead">أدوات للمستخدم المتقدم. لا توجد أدوات مفعّلة في هذه النسخة.</p></section>
+    <section class="view" id="view-updates" aria-label="التحديثات"><h2>التحديثات</h2><p class="lead">مصادر التحديث الموقعة لم تُربط بعد.</p></section>
+    <section class="view" id="view-reports" aria-label="التقارير"><h2>التقارير</h2><p class="lead">لا توجد تقارير بعد. التقارير تُنشأ من نتائج فحص حقيقية فقط.</p></section>
+    <section class="view" id="view-settings" aria-label="الإعدادات">
+      <h2>الإعدادات</h2><p class="lead">إعدادات المظهر واللغة. باقي الإعدادات تُربط بالخدمة في المراحل القادمة.</p>
+      <div class="card">
+        <h3>اللغة</h3>
+        <button class="btn" id="langBtn">English / العربية</button>
+        <h3 style="margin-top:16px">المظهر</h3>
+        <button class="btn" id="themeBtn">تبديل الوضع الليلي / النهاري</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="side" aria-label="القائمة الرئيسية">
+    <div class="brand">
+      <svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 L33 6 L33 19 C33 29 26 35 17 37 C8 35 1 29 1 19 L1 6 Z" fill="#00BFA5"/><path d="M9 19 L15 25 L26 13" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><div class="t">TITAN <span>SEC</span></div><div class="s">مركز الأمن السيبراني المتكامل</div></div>
+    </div>
+    <nav id="nav">
+      <button class="nav-item active" data-go="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>الرئيسية</button>
+      <button class="nav-item" data-go="realtime"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>الحماية الفورية</button>
+      <button class="nav-item" data-go="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>فحص الجهاز</button>
+      <button class="nav-item" data-go="updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12a8 8 0 0114-5M20 12a8 8 0 01-14 5"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>التحديثات</button>
+      <button class="nav-item" data-go="tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>أدوات النظام</button>
+      <button class="nav-item" data-go="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>التقارير</button>
+      <button class="nav-item" data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>الإعدادات</button>
+    </nav>
+    <div class="side-foot">
+      <button class="toggle" id="themeQuick">الوضع الليلي</button>
+      <button class="toggle" id="langQuick">EN</button>
+    </div>
+  </aside>
+</div>
+
+<div class="modal-bg" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="modal">
+    <h3 id="mTitle"></h3>
+    <p id="mBody"></p>
+    <div class="actions"><button class="btn" id="mCancel">إلغاء</button><button class="btn primary" id="mOk">متابعة</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- i18n ---------- */
+const T = {
+  ar:{ dir:'rtl', safe:'جهازك محمي', noThreat:'لا توجد تهديدات نشطة', note:'حالة “محمي” هنا تعرض الحالة المعروفة فقط. ستظهر الحالة الفعلية بعد تشغيل محرك Windows.',
+       scan:'فحص الجهاز الآن', mode:'وضع المعاينة — لا يتم فحص ملفات حقيقية', lic:'غير مفعّل', unavailable:'غير متاح',
+       lastUpd:'آخر تحديث لقواعد التهديدات', os:'Windows 11 Pro', langBtn:'English / العربية', themeBtn:'تبديل الوضع الليلي / النهاري',
+       quick:'فحص سريع', full:'فحص الجهاز بالكامل', custom:'فحص ملف أو مجلد…', comingSoon:'هذه الوظيفة تتطلب محرك Windows ولم تُربط بعد.',
+       repairConfirm:'سيتم عرض معاينة الإصلاح أولًا، ولن يُنفّذ أي إجراء دون موافقتك.', ok:'متابعة', cancel:'إلغاء',
+       preview:'تم عرض معاينة فقط. لم يتم تنفيذ أي إجراء.', scanStart:'بدأ فحص المعاينة', scanEnd:'انتهت المعاينة — لا توجد نتائج حقيقية في هذا الوضع.',
+       nav:['الرئيسية','الحماية الفورية','فحص الجهاز','التحديثات','أدوات النظام','التقارير','الإعدادات'],
+       chips:['الحماية الفورية','حماية الشبكة','أداء الجهاز','التحديثات'],
+       tools:[['فحص شامل','فحص الجهاز بالكامل'],['مكافحة التهديدات','فيروسات، ديدان، برامج ضارة'],['إصلاح المشكلات','معالجة أخطاء النظام'],['تحسين الأداء','تسريع وتنظيف النظام'],['أدوات متقدمة','للمستخدم المتقدم']] },
+  en:{ dir:'ltr', safe:'Your device is protected', noThreat:'No active threats', note:'“Protected” shows only the known state here. The live state appears after the Windows engine runs.',
+       scan:'Scan device now', mode:'Preview mode — no real files are scanned', lic:'Not activated', unavailable:'Unavailable',
+       lastUpd:'Last threat database update', os:'Windows 11 Pro', langBtn:'العربية / English', themeBtn:'Toggle dark / light mode',
+       quick:'Quick scan', full:'Full device scan', custom:'Scan a file or folder…', comingSoon:'This feature needs the Windows engine and is not connected yet.',
+       repairConfirm:'A repair preview is shown first; no action runs without your approval.', ok:'Continue', cancel:'Cancel',
+       preview:'Preview only. No action was performed.', scanStart:'Preview scan started', scanEnd:'Preview ended — no real results in this mode.',
+       nav:['Home','Real-time protection','Device scan','Updates','System tools','Reports','Settings'],
+       chips:['Real-time protection','Network protection','Device performance','Updates'],
+       tools:[['Full scan','Scan the whole device'],['Threat protection','Viruses, worms, malware'],['Fix problems','Repair system errors'],['Performance','Speed up and clean up'],['Advanced tools','For advanced users']] }
+};
+let lang = 'ar', theme = 'light';
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+
+function applyLang(){
+  const t = T[lang];
+  document.documentElement.lang = lang; document.documentElement.dir = t.dir;
+  document.documentElement.dataset.lang = lang;
+  $('#statusTitle').textContent = t.safe; $('#statusSub').textContent = t.noThreat; $('#noteSub').textContent = t.note;
+  $('#scanBtn').firstElementChild.textContent = t.scan;
+  $('#modeBadge').textContent = t.mode; $('#licState').textContent = t.lic;
+  $('#lastUpdate').textContent = t.unavailable; $('#osInfo').textContent = t.os;
+  $('#langBtn').textContent = t.langBtn; $('#themeBtn').textContent = t.themeBtn;
+  $('#langQuick').textContent = lang==='ar'?'EN':'عربي';
+  $('#themeQuick').textContent = theme==='dark'?(lang==='ar'?'الوضع النهاري':'Light mode'):(lang==='ar'?'الوضع الليلي':'Dark mode');
+  $('#scanMenu').querySelector('[data-scan=quick]').textContent = t.quick;
+  $('#scanMenu').querySelector('[data-scan=full]').textContent = t.full;
+  $('#scanMenu').querySelector('[data-scan=custom]').textContent = t.custom;
+  $('#repairBtn').textContent = lang==='ar' ? 'إصلاح المشكلات المحددة' : 'Fix selected problems';
+  $('#mCancel').textContent = t.cancel; $('#mOk').textContent = t.ok;
+  $$('#nav .nav-item').forEach((b,i)=> b.lastChild.textContent = t.nav[i]);
+  $$('.chip').forEach((c,i)=> c.firstChild.textContent = t.chips[i]);
+  $$('.tool').forEach((b,i)=>{ b.querySelector('b').textContent = t.tools[i][0]; b.querySelector('small').textContent = t.tools[i][1]; });
+}
+function applyTheme(){ document.documentElement.dataset.theme = theme; applyLang(); }
+
+function toast(msg){ const el=$('#toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),3200); }
+function confirmBox(title, body){
+  return new Promise(res=>{
+    $('#mTitle').textContent = title; $('#mBody').textContent = body; $('#modal').classList.add('open');
+    const done = v => { $('#modal').classList.remove('open'); $('#mOk').onclick=$('#mCancel').onclick=null; res(v); };
+    $('#mOk').onclick = ()=>done(true); $('#mCancel').onclick = ()=>done(false);
+  });
+}
+
+/* ---------- navigation ---------- */
+function show(view){
+  $$('.view').forEach(v=>v.classList.remove('active'));
+  const id = 'view-'+view; const el = document.getElementById(id);
+  (el || document.getElementById('view-home')).classList.add('active');
+  $$('#nav .nav-item').forEach(b=>b.classList.toggle('active', b.dataset.go===view));
+}
+$$('[data-go]').forEach(b=>b.addEventListener('click',()=>{ const g=b.dataset.go; show(g==='home'?'home':g); }));
+$$('#nav [data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)));
+/* realtime/updates/tools/... map to the matching view ids */
+
+/* ---------- scan menu (preview only) ---------- */
+const scanBtn=$('#scanBtn'), menu=$('#scanMenu');
+scanBtn.addEventListener('click',e=>{ e.stopPropagation(); const o=menu.classList.toggle('open'); scanBtn.setAttribute('aria-expanded',o); });
+document.addEventListener('click',()=>{ menu.classList.remove('open'); scanBtn.setAttribute('aria-expanded','false'); });
+$$('[data-scan]').forEach(b=>b.addEventListener('click',async()=>{
+  const t=T[lang];
+  menu.classList.remove('open');
+  const ok = await confirmBox(b.textContent, t.preview);
+  if(!ok) return;
+  runPreviewScan();
+}));
+function runPreviewScan(){
+  const t=T[lang]; const bar=$('#progress'), fill=$('#progressBar'), txt=$('#progressText');
+  bar.classList.add('on'); fill.style.width='0%'; txt.textContent=t.scanStart;
+  let p=0; const iv=setInterval(()=>{
+    p=Math.min(100,p+10); fill.style.width=p+'%'; txt.textContent=`${p}%`;
+    if(p>=100){ clearInterval(iv); txt.textContent=t.scanEnd; }
+  },180);
+}
+$('#repairBtn').addEventListener('click',async()=>{
+  const ok = await confirmBox(T[lang].repairConfirm.split('.')[0], T[lang].repairConfirm);
+  if(ok) toast(T[lang].preview);
+});
+$$('.tool').forEach(b=>b.addEventListener('click',()=>{ const g=b.dataset.go; show(g==='scan'?'scan':g); }));
+
+/* ---------- toggles ---------- */
+$('#langBtn').onclick=$('#langQuick').onclick=()=>{ lang = lang==='ar'?'en':'ar'; applyLang(); };
+$('#themeBtn').onclick=$('#themeQuick').onclick=()=>{ theme = theme==='dark'?'light':'dark'; applyTheme(); };
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal') $('#mCancel').click(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('#mCancel').click(); });
+
+applyLang();
+</script>
+</body>
+</html>
