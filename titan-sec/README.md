@@ -8,7 +8,11 @@ Intelligent Cybersecurity & System Protection Center. **This is an early, honest
 |---|---|
 | `index.html` | UI prototype matching the approved screenshot: RTL Arabic, English toggle, dark/light theme, sidebar, scan menu, five tool cards, footer. Runs in preview mode; it shows no fabricated numbers. Metrics that need the Windows engine show "غير متاح" / "Unavailable". |
 | `engine/titan_scan.py` | Read-only Python analysis core: SHA-256 hashing, standard EICAR test-string detection, user hash-list matching, size and file-count limits, symlinks not followed. Never deletes, moves, or quarantines. |
-| `tests/test_titan_scan.py` | 10 unit tests (standard library only). **All 10 pass** (`python3 -m unittest tests/test_titan_scan.py`). |
+| `engine/titan_db.py` | SQLite security database: all 21 tables from the spec, versioned migrations (atomic, rollback on failure), CHECK constraints, UNIQUE de-duplication, foreign keys with cascade, indexes, integrity check, and online backup. **Sensitive columns are marked but NOT encrypted yet** (needs Windows DPAPI or a vetted library). Retention jobs are not implemented. |
+| `tests/test_titan_scan.py` | 10 unit tests for the scanner. |
+| `tests/test_titan_db.py` | 13 tests for the database. |
+
+**Test status:** all 23 pass (`python3 -m unittest discover -s tests -v`), run on Linux with Python's standard library.
 
 ## What is NOT built yet (and why)
 
@@ -18,7 +22,7 @@ This work ran in a Linux container. The following need a Windows 11 machine with
 - C++ native engines (ETW, process and memory monitoring, file hashing engine).
 - Microsoft Defender integration (must be tested on real Windows).
 - Real-time protection, network center, firewall rules, privacy center, system health checks.
-- SQLite schema (the 21 tables in the spec), quarantine with encryption, Update Center, installer (`TITAN-SEC-Setup-x64.exe`).
+- Quarantine with encryption, Update Center, installer (`TITAN-SEC-Setup-x64.exe`), encryption of sensitive DB columns, retention jobs.
 - Threat-intelligence feeds, vulnerability matching (CVE/NVD/KEV/EPSS), and the AI assistant.
 - Security reports (PDF/Excel/CSV/JSON/HTML) and the SBOM.
 
@@ -37,6 +41,8 @@ cd titan-sec
 python3 -m unittest discover -s tests -v
 python3 engine/titan_scan.py /path/to/folder --json
 ```
+
+Local test layout note: the tests put `engine/` on `sys.path`, so run them from `titan-sec/` as above.
 
 Open `index.html` in a browser (or via GitHub Pages at `/titan-sec/`).
 
