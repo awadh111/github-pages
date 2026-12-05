@@ -11,8 +11,12 @@ Intelligent Cybersecurity & System Protection Center. **This is an early, honest
 | `engine/titan_db.py` | SQLite security database: all 21 tables from the spec, versioned migrations (atomic, rollback on failure), CHECK constraints, UNIQUE de-duplication, foreign keys with cascade, indexes, integrity check, and online backup. **Sensitive columns are marked but NOT encrypted yet** (needs Windows DPAPI or a vetted library). Retention jobs are not implemented. |
 | `tests/test_titan_scan.py` | 10 unit tests for the scanner. |
 | `tests/test_titan_db.py` | 13 tests for the database. |
+| `engine/titan_rules.py` | Detection rule engine. JSON rules (`format: titan-rules/1`) with exact SHA-256, byte-pattern (AND) and extension conditions. No regex (ReDoS-safe). Any invalid rule rejects the whole file. An extension alone never confirms a threat. |
+| `rules/titan_rules.json` | Shipped rules: the standard EICAR test file only. |
+| `engine/titan_vuln.py` | Exact version-range matching. Products match only by normalized vendor+product identifier, never by name similarity. Versions must be pure dotted digits; anything else is `unknown`, never `affected`. **Contains no vulnerability data**; records come from the caller. |
+| `tests/test_titan_rules.py`, `tests/test_titan_vuln.py` | Rule and matching tests. Vulnerability fixtures are synthetic (`CVE-2099-*`) and are for tests only. |
 
-**Test status:** all 23 pass (`python3 -m unittest discover -s tests -v`), run on Linux with Python's standard library.
+**Test status:** all 52 pass (`python3 -m unittest discover -s tests -v`), run on Linux with Python's standard library.
 
 ## What is NOT built yet (and why)
 
@@ -31,7 +35,8 @@ The UI buttons for these areas show their real status. They do not pretend to wo
 ## Scanner limits (Phase 1)
 
 - "no_match" means no rule matched. It does **not** mean the file is clean.
-- Only the EICAR test string and user-provided SHA-256 hashes are matched. No heuristic, behavioral, or AI detection exists yet, so rootkits, bootkits, and fileless malware are **not** detected.
+- Only the EICAR test string, user-provided SHA-256 hashes, and rules you write are matched. No heuristic, behavioral, or AI detection exists yet, so rootkits, bootkits, and fileless malware are **not** detected.
+- The vulnerability matcher has no feed. Until an official source (NVD, OSV, etc.) is connected and its license is checked, it finds nothing on a real machine.
 - Files over the size limit are reported as "unavailable", not read.
 
 ## Run
